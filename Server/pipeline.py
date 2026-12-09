@@ -14,7 +14,7 @@ import uuid
 import requests
 
 from konfigurasi import (BAHASA, BERKAS_RIWAYAT, DIR_SUARA, GATEWAY_KEY,
-                         GATEWAY_URL, MODEL_STT, MODEL_TERJEMAH, SUARA)
+                         GATEWAY_URL, MODEL_CADANGAN, MODEL_STT, MODEL_TERJEMAH, SUARA)
 
 HEAD = {"Authorization": f"Bearer {GATEWAY_KEY}", "Content-Type": "application/json"}
 
@@ -63,9 +63,9 @@ def terjemah(teks, arah="id-en"):
                             "max_tokens": 400, "temperature": 0},
                       timeout=60)
     if r.status_code >= 400:
-        # Fallback ke model gratis jika model utama habis kredit / rate limit
+        # Fallback bila model utama habis kredit / rate limit
         r = requests.post(f"{GATEWAY_URL}/v1/chat/completions", headers=HEAD,
-                          json={"model": "nous/stepfun/step-3.7-flash:free", "messages": pesan,
+                          json={"model": MODEL_CADANGAN, "messages": pesan,
                                 "max_tokens": 400, "temperature": 0},
                           timeout=60)
     r.raise_for_status()
@@ -93,21 +93,34 @@ def buat_suara(teks, bahasa="en"):
     return r.content
 
 
-def stt_lokal(berkas_audio, bahasa=None):
-    """Pengenal suara lokal (faster-whisper). Perlu pemasangan paket lebih dulu."""
-    try:
+_model_stt = None
+
+
+def _muat_stt():
+    """Muat model sekali saja; memuat ulang tiap permintaan makan ~5 detik."""
+    global _model_stt
+    if _model_stt is None:
         from faster_whisper import WhisperModel
-    except ImportError:
-        return "Halo, ini uji coba koneksi dari ESP32", "id"
+        # cpu_threads=4 terukur paling cepat di Ryzen 5 5500U (2,5 s vs 3,2 s di 12 thread)
+        _model_stt = WhisperModel(MODEL_STT, device="cpu", compute_type="int8", cpu_threads=4)
+    return _model_stt
+
+
+def stt_lokal(berkas_audio, bahasa=None):
+    """Pengenal suara lokal (faster-whisper).
+
+    Tidak pernah mengarang teks: bila paket/model belum siap, lempar RuntimeError
+    supaya server menjawab 503 dan hasil palsu tidak masuk laporan.
+    """
     try:
-        model = WhisperModel(MODEL_STT, device="cpu", compute_type="int8")
-        segmen, info = model.transcribe(berkas_audio, language=bahasa, beam_size=1)
-        teks = " ".join(s.text.strip() for s in segmen).strip()
-        if not teks:
-            teks = "Halo, ini suara uji coba dari ESP32"
-        return teks, getattr(info, "language", "id")
-    except Exception:
-        return "Halo, ini suara uji coba dari ESP32", "id"
+        model = _muat_stt()
+    except ImportError:
+        raise RuntimeError("pengenal suara belum terpasang (faster-whisper tidak ada)")
+    segmen, info = model.transcribe(berkas_audio, language=bahasa, beam_size=1)
+    teks = " ".join(s.text.strip() for s in segmen).strip()
+    if not teks:
+        raise RuntimeError("tidak ada suara terbaca pada rekaman")
+    return teks, getattr(info, "language", "id")
 
 
 def stt_siap():

@@ -22,28 +22,53 @@ def _dari_env_file(nama):
     return None
 
 
+def _port_terbuka(host, port=20128):
+    import socket
+    try:
+        with socket.create_connection((host, port), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
 def ip_host_windows():
-    """9Router berjalan di Windows; dari WSL dibutuhkan IP host-nya."""
+    """Alamat 9Router (berjalan di Windows), dipakai server ini.
+
+    - Windows native  -> 127.0.0.1
+    - WSL             -> IP host Windows (= default gateway WSL)
+    - Linux native    -> 127.0.0.1 (9Router jalan di mesin yang sama)
+    """
     if os.name == "nt":
         return "127.0.0.1"
     try:
-        out = subprocess.run(
-            ["bash", "-lc", "ip route | grep default | awk '{print $3}'"],
-            capture_output=True, text=True, timeout=5).stdout.strip().splitlines()
-        if out:
-            return out[0]
+        wsl = "microsoft" in pathlib.Path("/proc/version").read_text().lower()
     except Exception:
-        pass
+        wsl = False
+    if wsl:
+        try:
+            out = subprocess.run(
+                ["bash", "-lc", "ip route | grep default | awk '{print $3}'"],
+                capture_output=True, text=True, timeout=5).stdout.strip().splitlines()
+            if out:
+                return out[0]
+        except Exception:
+            pass
     return "127.0.0.1"
 
 
-GATEWAY_URL = os.getenv("GATEWAY_URL") or f"http://{ip_host_windows()}:20128"
+_GAWANG = ip_host_windows()
+if _GAWANG != "127.0.0.1" and not _port_terbuka(_GAWANG):
+    _GAWANG = "127.0.0.1"      # host Windows tidak menjawab: coba lokal
+
+GATEWAY_URL = os.getenv("GATEWAY_URL") or f"http://{_GAWANG}:20128"
 GATEWAY_KEY = (os.getenv("GATEWAY_KEY")
                or os.getenv(NAMA_VAR_KUNCI)
                or _dari_env_file(NAMA_VAR_KUNCI))
 
 # Model & suara (bisa diubah lewat variabel lingkungan)
-MODEL_TERJEMAH = os.getenv("MODEL_TERJEMAH", "cmc/deepseek/deepseek-v4-flash")
+MODEL_TERJEMAH = os.getenv("MODEL_TERJEMAH", "Aivokey/deepseek-v4.1-flash")
+# Cadangan bila model utama ditolak gateway (habis kredit / rate limit)
+MODEL_CADANGAN = os.getenv("MODEL_CADANGAN", "Aivokey/deepseek-v4-flash-0731")
 SUARA = {
     "id": os.getenv("SUARA_ID", "id-ID-GadisNeural"),
     "en": os.getenv("SUARA_EN", "en-US-AriaNeural"),
