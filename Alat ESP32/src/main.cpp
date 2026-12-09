@@ -30,7 +30,10 @@
 WiFiMulti wifiMulti;
 
 // Server penerjemah (Laptop / Cloud tunnel)
-const char *SERVER = "http://10.10.14.151:8000";   // Sesuaikan IP laptop di hotspot atau URL Cloudflare Tunnel
+const char *SERVER = "http://192.168.144.26:8001";  // IP laptop (Mint) + port server; cek `ip -4 addr`
+// Di simulator Wokwi, laptop bisa dijangkau lewat host.wokwi.internal:
+const char *SERVER_SIM = "http://host.wokwi.internal:8000";
+static String alamatServer = SERVER;               // dipilih otomatis saat WiFi tersambung
 
 #define PIN_TOMBOL 27
 #define PIN_LED    13           // 1 LED Status (Gunakan GPIO 2 bila ingin memakai onboard LED ESP32)
@@ -180,7 +183,7 @@ void putarDariServer(const String &url) {
 bool kirimDanPutar(size_t panjangData) {
   tulisHeaderWav(wav, panjangData);
   HTTPClient http;
-  http.begin(String(SERVER) + "/terjemah");
+  http.begin(alamatServer + "/terjemah");
   http.setTimeout(30000);  // 30 detik timeout
   http.addHeader("Content-Type", "audio/wav");
   int kode = http.POST(wav, panjangData + 44);
@@ -203,7 +206,7 @@ bool kirimDanPutar(size_t panjangData) {
 
   if (!urlSuara[0]) return false;
   setLed(true);                                // LED menyala saat memutar suara
-  putarDariServer(String(SERVER) + urlSuara);
+  putarDariServer(alamatServer + urlSuara);
   setLed(false);
   return true;
 }
@@ -255,6 +258,9 @@ void setup() {
 
   if (WiFi.status() == WL_CONNECTED) {
     Serial.printf("WiFi Tersambung! SSID: %s | IP: %s\n", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
+    // Di simulator Wokwi laptop hanya bisa dijangkau lewat host.wokwi.internal
+    alamatServer = (WiFi.SSID() == "Wokwi-GUEST") ? String(SERVER_SIM) : String(SERVER);
+    Serial.printf("Server: %s\n", alamatServer.c_str());
     // Indikasi LED berkedip 2x: Sistem Siap
     kedipLed(2, 200, 100);
     tampil("WiFi tersambung", "Tahan tombol");

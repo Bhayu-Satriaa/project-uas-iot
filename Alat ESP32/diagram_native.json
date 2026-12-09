@@ -15,14 +15,14 @@
       "id": "btn",
       "top": 240,
       "left": -120,
-      "attrs": { "color": "blue", "label": "Push-to-Talk" }
+      "attrs": { "color": "blue", "label": "Push-to-Talk", "key": "T" }
     },
     {
       "type": "wokwi-led",
       "id": "led_status",
       "top": 160,
       "left": -110,
-      "attrs": { "color": "blue", "label": "Status LED" }
+      "attrs": { "color": "red", "label": "Status LED" }
     },
     {
       "type": "wokwi-resistor",
@@ -36,14 +36,14 @@
       "id": "mic",
       "top": -120,
       "left": -140,
-      "attrs": { "label": "INMP441 Mic I2S" }
+      "attrs": {}
     },
     {
       "type": "wokwi-buzzer",
       "id": "spk",
       "top": -130,
       "left": 160,
-      "attrs": { "label": "Speaker 8Ω 3W (MAX98357A)" }
+      "attrs": { "volume": "1.0", "mode": "smooth" }
     }
   ],
   "connections": [
@@ -55,14 +55,14 @@
 
     [ "esp:D13", "r_status:1", "red", [ "h-20", "v10" ] ],
     [ "r_status:2", "led_status:A", "red", [ "h0" ] ],
-    [ "led_status:C", "esp:GND.1", "black", [ "h-20", "v-10" ] ],
+    [ "led_status:C", "esp:GND.2", "black", [ "h-20", "v-10" ] ],
 
-    [ "mic:VCC", "esp:3V3", "red", [ "h0" ] ],
-    [ "mic:GND", "esp:GND.1", "black", [ "h0" ] ],
-    [ "mic:OUT", "esp:D34", "blue", [ "h0" ] ],
+    [ "mic:1", "esp:D34", "blue", [ "h0" ] ],
+    [ "mic:2", "esp:GND.3", "black", [ "h0" ] ],
 
     [ "spk:2", "esp:D22", "purple", [ "h0" ] ],
-    [ "spk:1", "esp:GND.2", "black", [ "h0" ] ]
+    [ "spk:1", "esp:GND.3", "black", [ "h0" ] ]
   ],
+  "serialMonitor": { "display": "always", "newline": "lf" },
   "dependencies": {}
 }
