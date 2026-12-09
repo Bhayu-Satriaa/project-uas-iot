@@ -120,19 +120,20 @@ Alat menggunakan rancangan **Headless Mode (#define PAKAI_LCD 0)** dan **1 Statu
 
 ### A. Persiapan Sisi Server (Laptop Jian)
 1. Masuk ke folder server:
-   ```powershell
-   cd "D:\Politani\Semester 3\IoT\Proyek Speaker Penerjemah\Server"
+   ```bash
+   cd "/mnt/d/Politani/Semester 3/IoT/Proyek Speaker Penerjemah/Server"
    ```
-2. Jalankan server FastAPI:
-   ```powershell
-   python server_terjemah.py
+2. Jalankan server FastAPI dengan venv yang punya faster-whisper:
+   ```bash
+   PORT=8001 ~/venv-terjemah/bin/python server_terjemah.py
    ```
-   *Server berjalan di `http://0.0.0.0:8000`*.
-3. Buka Dashboard Live Monitor di browser:
-   👉 **`http://localhost:8000/monitor`**
+   *Server berjalan di `http://0.0.0.0:8001` (port 8000 sering dipakai `php artisan serve`)*.
+3. Buka Alat Virtual + Dashboard Live Monitor di browser:
+   👉 **`http://localhost:8001/alat`** — uji rekam/teks tanpa ESP32
+   👉 **`http://localhost:8001/monitor`** — visualizer live
 4. *(Opsi Portabel Jarak Jauh)* Jalankan Cloudflare Tunnel gratis:
-   ```powershell
-   cloudflared tunnel --url http://localhost:8000
+   ```bash
+   cloudflared tunnel --url http://localhost:8001
    ```
 
 ### B. Membangun & Mengunggah Firmware ke ESP32

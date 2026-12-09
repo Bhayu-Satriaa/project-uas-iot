@@ -98,3 +98,34 @@ seperempat dari angka itu.
 3. Uji mikrofon: rekam lalu lihat berapa lama dan berapa byte yang terekam di Serial Monitor.
 4. Uji pemutaran: kirim audio contoh dari server, dengarkan melalui amplifier dan speaker.
 5. Uji alur penuh: tekan-bicara → terjemahan diucapkan.
+
+## Uji di simulator Wokwi (tanpa board fisik)
+
+Berkas simulasi ada di folder ini: `diagram_native.json`, `wokwi.toml`, `platformio.ini`.
+
+Cara menjalankan:
+1. Buka folder `Alat ESP32` di VS Code / Antigravity yang punya ekstensi **Wokwi Simulator**.
+2. Salin `diagram_native.json` menjadi `diagram.json`.
+3. `F1` → **Wokwi: Start Simulator** (ekstensi akan membangun firmware lewat PlatformIO).
+
+Yang bisa diuji tanpa hardware:
+- Pola kedip LED status saat menyambung WiFi, siap, merekam, memproses, gagal
+- Tombol push-to-talk (klik = tahan, klik lagi = lepas; tombol keyboard `T`)
+- WiFiMulti (`Wokwi-GUEST`) dan panggilan HTTP ke server
+- Tampilan Serial Monitor: durasi rekaman, teks asli, terjemahan, total detik
+
+**Penting:** `wokwi-microphone` dan `wokwi-buzzer` bukan I2S. Jadi INMP441/MAX98357A
+tidak tersimulasi — rekaman bisa saja kosong/derau dan pemutaran tidak keluar suara.
+Untuk uji suara sungguhan, pakai alat fisik atau halaman `/alat` di server.
+
+Server otomatis dipakai lewat `host.wokwi.internal:8000` bila SSID = `Wokwi-GUEST`, jadi
+tidak perlu ubah `SERVER` saat pindah antara simulasi dan alat fisik. Pastikan server
+dijalankan di laptop yang sama dengan simulator.
+
+Catatan: `platformio.exe` di laptop Jian diblokir *Application Control policy* (WDAC), jadi
+build dari Windows gagal. PlatformIO sudah dipasang di WSL (`~/venv-iot`) dan build berhasil:
+
+```bash
+cd "/mnt/d/Politani/Semester 3/IoT/Proyek Speaker Penerjemah/Alat ESP32"
+~/venv-iot/bin/platformio run     # SUCCESS: RAM 14,3% (46.764 B), Flash 70,2% (920.257 B)
+```
