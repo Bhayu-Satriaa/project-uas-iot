@@ -45,7 +45,10 @@ async def terjemah(request: Request, arah: str | None = None, teks: str | None =
         raise HTTPException(400, "arah harus 'id-en', 'en-id', atau dikosongkan (otomatis)")
 
     if teks:
-        return JSONResponse(pipeline.proses(arah=arah, teks=teks))
+        try:
+            return JSONResponse(pipeline.proses(arah=arah, teks=teks))
+        except Exception as e:
+            raise HTTPException(503, f"gagal memproses: {e}")
 
     audio_masuk = await request.body()
     if not audio_masuk:
@@ -55,7 +58,7 @@ async def terjemah(request: Request, arah: str | None = None, teks: str | None =
     berkas.write_bytes(audio_masuk)
     try:
         return JSONResponse(pipeline.proses(arah=arah, berkas_audio=str(berkas)))
-    except RuntimeError as e:
+    except Exception as e:
         raise HTTPException(503, str(e))
 
 
@@ -85,9 +88,19 @@ def halaman_monitor():
     return HTMLResponse(content=berkas.read_text(encoding="utf-8"))
 
 
+@app.get("/alat", response_class=HTMLResponse)
+def halaman_alat_virtual():
+    """Alat virtual: rekam dari mikrofon laptop lalu kirim ke /terjemah (tanpa ESP32)."""
+    berkas = DIR_SERVER / "templates" / "alat_virtual.html"
+    if not berkas.exists():
+        raise HTTPException(404, "Berkas template alat_virtual.html tidak ditemukan")
+    return HTMLResponse(content=berkas.read_text(encoding="utf-8"))
+
+
 @app.get("/", response_class=PlainTextResponse)
 def akar():
     return ("Server penerjemah (satu tombol) aktif.\n"
+            "Alat virtual: GET /alat\n"
             "Dashboard : GET /monitor\n"
             "Status    : GET /sehat\n"
             "Uji cepat : POST /terjemah?teks=Selamat%20pagi%2C%20berapa%20harga%20ini\n"
@@ -95,5 +108,7 @@ def akar():
 
 
 if __name__ == "__main__":
+    import os
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    # PORT bisa diubah lewat lingkungan: port 8000 sering dipakai `php artisan serve`
+    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "8000")))
