@@ -28,6 +28,12 @@ from konfigurasi import (BERKAS_RIWAYAT, DIR_SERVER, DIR_SUARA, GATEWAY_URL,
 app = FastAPI(title="Server Penerjemah - satu tombol", version="2.0")
 
 
+@app.on_event("startup")
+def _siapkan_model():
+    """Muat model STT di awal supaya permintaan pertama dari alat tidak lambat."""
+    pipeline.siapkan_stt()
+
+
 @app.get("/sehat")
 def sehat():
     return {

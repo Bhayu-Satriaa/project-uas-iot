@@ -101,9 +101,20 @@ def _muat_stt():
     global _model_stt
     if _model_stt is None:
         from faster_whisper import WhisperModel
-        # cpu_threads=4 terukur paling cepat di Ryzen 5 5500U (2,5 s vs 3,2 s di 12 thread)
-        _model_stt = WhisperModel(MODEL_STT, device="cpu", compute_type="int8", cpu_threads=4)
+        # cpu_threads=6 terukur paling cepat di Ryzen 5 5500U (4,5 s vs 5,5 s di 4 thread)
+        _model_stt = WhisperModel(MODEL_STT, device="cpu", compute_type="int8", cpu_threads=6)
     return _model_stt
+
+
+def siapkan_stt():
+    """Panggil saat server start supaya permintaan pertama tidak lebih lambat."""
+    if not stt_siap():
+        return False
+    try:
+        _muat_stt()
+        return True
+    except Exception:
+        return False
 
 
 def stt_lokal(berkas_audio, bahasa=None):
@@ -116,7 +127,8 @@ def stt_lokal(berkas_audio, bahasa=None):
         model = _muat_stt()
     except ImportError:
         raise RuntimeError("pengenal suara belum terpasang (faster-whisper tidak ada)")
-    segmen, info = model.transcribe(berkas_audio, language=bahasa, beam_size=1)
+    segmen, info = model.transcribe(berkas_audio, language=bahasa, beam_size=1,
+                                   without_timestamps=True, condition_on_previous_text=False)
     teks = " ".join(s.text.strip() for s in segmen).strip()
     if not teks:
         raise RuntimeError("tidak ada suara terbaca pada rekaman")
