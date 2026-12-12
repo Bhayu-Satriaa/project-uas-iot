@@ -66,9 +66,9 @@ GATEWAY_KEY = (os.getenv("GATEWAY_KEY")
                or _dari_env_file(NAMA_VAR_KUNCI))
 
 # Model & suara (bisa diubah lewat variabel lingkungan)
-MODEL_TERJEMAH = os.getenv("MODEL_TERJEMAH", "Aivokey/deepseek-v4.1-flash")
+MODEL_TERJEMAH = os.getenv("MODEL_TERJEMAH", "spacehost/ocg/deepseek-v4.1-flash")
 # Cadangan bila model utama ditolak gateway (habis kredit / rate limit)
-MODEL_CADANGAN = os.getenv("MODEL_CADANGAN", "Aivokey/deepseek-v4-flash-0731")
+MODEL_CADANGAN = os.getenv("MODEL_CADANGAN", "Aivokey/deepseek-v4.1-flash")
 SUARA = {
     "id": os.getenv("SUARA_ID", "id-ID-GadisNeural"),
     "en": os.getenv("SUARA_EN", "en-US-AriaNeural"),
