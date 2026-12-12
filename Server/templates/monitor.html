@@ -36,7 +36,7 @@
       <div class="flex items-center space-x-2">
         <div class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
           <span class="w-2 h-2 mr-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-          Server Aktif (:8000)
+          Server Aktif (<span id="port-server">:8001</span>)
         </div>
         <div class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200 font-mono">
           Headless Mode (Tanpa LCD)
@@ -330,6 +330,7 @@
     });
 
     // Inisialisasi dan polling live tiap 1.5 detik
+    document.getElementById('port-server').textContent = ':' + (location.port || '80');
     muatRiwayat();
     setInterval(muatRiwayat, 1500);
   </script>
