@@ -1,338 +1,453 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Smart Speaker IoT — Live Monitor & Translation Dashboard</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <style>
-    body {
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background-color: #F8FAFC;
-      color: #0F172A;
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
+<title>Live Monitor — Speaker Penerjemah</title>
+<style>
+  /* Token semantik: warna dipakai lewat nama peran, bukan hex di komponen. */
+  :root {
+    --bg: #0b1220;
+    --surface: #131c2b;
+    --surface-2: #182234;
+    --border: #263349;
+    --border-strong: #37486a;
+    --ink: #e6edf7;
+    --muted: #93a4bc;
+    --accent: #22c55e;
+    --accent-ink: #05230f;
+    --warn: #f59e0b;
+    --danger: #ef4444;
+    --info: #60a5fa;
+    --radius-sm: 6px;
+    --radius: 10px;
+    --radius-lg: 14px;
+    --step-1: 4px; --step-2: 8px; --step-3: 12px; --step-4: 18px; --step-5: 28px;
+    --font-body: "Fira Sans", ui-sans-serif, system-ui, sans-serif;
+    --font-mono: "Fira Code", ui-monospace, SFMono-Regular, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font: 15px/1.55 var(--font-body);
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh; display: flex; flex-direction: column;
+  }
+  a { color: var(--info); }
+  code, .mono { font-family: var(--font-mono); font-variant-ligatures: none; }
+  .wrap { width: 100%; max-width: 1180px; margin: 0 auto; padding: 0 20px; }
+
+  /* ---------- header ---------- */
+  header { border-bottom: 1px solid var(--border); background: var(--surface); }
+  .bar { display: flex; align-items: center; gap: var(--step-4); justify-content: space-between; padding: 14px 0; flex-wrap: wrap; }
+  .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .mark {
+    width: 34px; height: 34px; flex: none; border-radius: var(--radius-sm);
+    display: grid; place-items: center; background: var(--surface-2);
+    border: 1px solid var(--border-strong); color: var(--accent);
+  }
+  h1 { font-size: 15px; margin: 0; font-weight: 600; letter-spacing: .01em; }
+  .sub { color: var(--muted); font-size: 12.5px; margin: 2px 0 0; }
+  .chips { display: flex; align-items: center; gap: var(--step-2); flex-wrap: wrap; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px;
+    border-radius: 999px; font-size: 12px; font-weight: 500;
+    border: 1px solid var(--border); color: var(--muted); background: var(--surface-2);
+  }
+  .chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+  .chip.live { color: var(--accent); border-color: #1d5138; background: #0e2418; }
+  .chip.live .dot { background: var(--accent); animation: pulse 2s ease-in-out infinite; }
+  .chip.stale { color: var(--warn); border-color: #4a3410; background: #241a08; }
+  .chip.stale .dot { background: var(--warn); }
+  .chip.off { color: var(--danger); border-color: #4c1d1d; background: #240f0f; }
+  .chip.off .dot { background: var(--danger); }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+
+  /* ---------- layout ---------- */
+  main { flex: 1; padding: var(--step-5) 0; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: var(--step-4); align-items: start; }
+  .stack { display: grid; gap: var(--step-4); }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--step-4); }
+  .card > h2 {
+    margin: 0 0 var(--step-3); font-size: 11.5px; font-weight: 600;
+    letter-spacing: .09em; text-transform: uppercase; color: var(--muted);
+  }
+  .card + .card { margin-top: 0; }
+
+  /* ---------- transkrip ---------- */
+  .live-head { display: flex; align-items: center; justify-content: space-between; gap: var(--step-3); flex-wrap: wrap; margin-bottom: var(--step-4); }
+  .badge {
+    font-family: var(--font-mono); font-size: 11.5px; font-weight: 600; letter-spacing: .04em;
+    padding: 4px 8px; border-radius: var(--radius-sm);
+    background: #10243a; color: #9ecbff; border: 1px solid #1e3a5c;
+  }
+  .stamp { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+  .pair { display: grid; gap: var(--step-2); margin-bottom: var(--step-4); }
+  .pair:last-of-type { margin-bottom: 0; }
+  .label { font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
+  .quote {
+    margin: 0; padding: 14px 16px; border-radius: var(--radius-sm);
+    background: var(--surface-2); border: 1px solid var(--border);
+    font-size: 16px; line-height: 1.5; overflow-wrap: anywhere;
+  }
+  .quote.out { border-left: 3px solid var(--accent); font-size: 19px; font-weight: 600; }
+  .quote.empty { color: var(--muted); font-style: italic; }
+  .audio-row {
+    display: flex; align-items: center; gap: var(--step-3); flex-wrap: wrap;
+    margin-top: var(--step-4); padding-top: var(--step-4); border-top: 1px solid var(--border);
+  }
+  audio { height: 34px; flex: 1 1 260px; max-width: 100%; }
+
+  /* ---------- metrik ---------- */
+  .total { display: flex; align-items: baseline; gap: 8px; margin-bottom: var(--step-4); }
+  .total b { font-family: var(--font-mono); font-size: 34px; font-weight: 600; letter-spacing: -.02em; color: var(--accent); }
+  .total span { color: var(--muted); font-size: 13px; }
+  .metric + .metric { margin-top: 14px; }
+  .metric-top { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; margin-bottom: 6px; }
+  .metric-top span:first-child { color: var(--muted); }
+  .metric-top b { font-family: var(--font-mono); font-weight: 500; }
+  .track { height: 6px; border-radius: 3px; background: #0d1626; border: 1px solid var(--border); overflow: hidden; }
+  .fill { height: 100%; width: 0; border-radius: 2px; transition: width .3s ease; }
+  .fill.s1 { background: var(--info); }
+  .fill.s2 { background: var(--warn); }
+  .fill.s3 { background: var(--accent); }
+  .spec { margin: var(--step-4) 0 0; padding-top: var(--step-3); border-top: 1px solid var(--border); display: grid; gap: 8px; font-size: 12.5px; }
+  .spec div { display: flex; justify-content: space-between; gap: 12px; }
+  .spec dt { color: var(--muted); }
+  .spec dd { margin: 0; text-align: right; }
+
+  /* ---------- form ---------- */
+  form { display: flex; gap: var(--step-2); flex-wrap: wrap; }
+  input[type="text"] {
+    flex: 1 1 240px; min-width: 0; font: inherit; color: var(--ink);
+    background: var(--surface-2); border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm); padding: 10px 12px;
+  }
+  input[type="text"]::placeholder { color: #7b8aa3; }
+  input[type="text"]:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
+  button {
+    font: inherit; font-weight: 600; cursor: pointer; border-radius: var(--radius-sm);
+    padding: 10px 16px; border: 1px solid transparent;
+  }
+  button.primary { background: var(--accent); color: var(--accent-ink); }
+  button.primary:hover { background: #1fb455; }
+  button.primary:disabled { background: #2b3a4d; color: var(--muted); cursor: progress; }
+  button.ghost {
+    background: var(--surface-2); color: var(--ink); border-color: var(--border-strong);
+    padding: 6px 10px; font-weight: 500; font-size: 12.5px;
+  }
+  button.ghost:hover { border-color: var(--info); color: #cfe4ff; }
+  button:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
+  .hint { color: var(--muted); font-size: 12.5px; margin: var(--step-3) 0 0; }
+
+  /* ---------- riwayat ---------- */
+  .list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+  .row {
+    display: grid; grid-template-columns: 84px minmax(0, 1fr) minmax(0, 1fr) 78px 76px;
+    gap: var(--step-3); align-items: center;
+    padding: 11px 6px; border-bottom: 1px solid var(--border); font-size: 13.5px;
+  }
+  .row:last-child { border-bottom: 0; }
+  .row.head {
+    font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
+    border-bottom: 1px solid var(--border-strong); padding-bottom: 8px;
+  }
+  .row .dir { font-family: var(--font-mono); font-size: 11.5px; color: #bfd4ee; }
+  .row .asli { color: var(--ink); overflow-wrap: anywhere; }
+  .row .terj { color: #b9f3cd; font-weight: 500; overflow-wrap: anywhere; }
+  .row .lat { font-family: var(--font-mono); font-size: 12.5px; color: var(--muted); text-align: right; }
+  .row .act { text-align: right; }
+  .empty-row { padding: 22px 6px; color: var(--muted); font-size: 13.5px; }
+
+  footer { border-top: 1px solid var(--border); padding: 14px 0; color: var(--muted); font-size: 12px; }
+  footer .wrap { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+  /* ---------- responsif: tabel jadi kartu, tanpa scroll horizontal ---------- */
+  @media (max-width: 900px) {
+    .grid { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 640px) {
+    main { padding: var(--step-4) 0; }
+    .wrap { padding: 0 14px; }
+    .quote.out { font-size: 17px; }
+    .row.head { display: none; }
+    .row {
+      grid-template-columns: minmax(0, 1fr); gap: 4px;
+      padding: 12px 6px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+      margin-bottom: var(--step-2);
     }
-    .font-mono {
-      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
-    }
-  </style>
+    .row .lat, .row .act { text-align: left; }
+    .row .lat::before { content: "latensi "; color: var(--muted); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+</style>
 </head>
-<body class="min-h-screen antialiased flex flex-col justify-between">
+<body>
 
-  <!-- Header Navigasi -->
-  <header class="bg-white border-b border-slate-200 sticky top-0 z-50">
-    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between">
-      <div class="flex items-center space-x-3">
-        <div class="w-9 h-9 rounded-lg bg-slate-900 text-white flex items-center justify-center font-bold text-sm tracking-wider shadow-sm">
-          IoT
-        </div>
-        <div>
-          <h1 class="text-base font-bold text-slate-900 leading-tight">Speaker Pintar Penerjemah Dua Arah</h1>
-          <p class="text-xs text-slate-500 font-medium">TRPL Politani Samarinda &bull; Kelompok 3 &bull; Dosen: Pak Imron</p>
-        </div>
+<header>
+  <div class="wrap bar">
+    <div class="brand">
+      <div class="mark" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/>
+        </svg>
       </div>
-      <div class="flex items-center space-x-2">
-        <div class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-          <span class="w-2 h-2 mr-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-          Server Aktif (<span id="port-server">:8001</span>)
-        </div>
-        <div class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200 font-mono">
-          Headless Mode (Tanpa LCD)
-        </div>
+      <div>
+        <h1>Speaker Penerjemah — Live Monitor</h1>
+        <p class="sub">TRPL Politani Samarinda · Kelompok 3 · Dosen: Pak Imron</p>
       </div>
     </div>
-  </header>
+    <div class="chips">
+      <span class="chip" id="chipStatus"><span class="dot"></span><span id="chipText">Menghubungkan…</span></span>
+      <span class="chip mono" id="chipServer">:8001</span>
+      <span class="chip">Headless · tanpa LCD</span>
+    </div>
+  </div>
+</header>
 
-  <!-- Konten Utama -->
-  <main class="max-w-6xl mx-auto px-4 sm:px-6 py-6 flex-1 w-full space-y-6">
+<main>
+  <div class="wrap grid">
 
-    <!-- Grid Kartu Utama: Live Transkrip & Metrik Latensi -->
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-
-      <!-- Kolom 1 & 2: Live Transkrip Terjemahan -->
-      <div class="lg:col-span-2 bg-white rounded-lg border border-slate-200 p-5 shadow-sm space-y-5">
-        <div class="flex items-center justify-between pb-3 border-b border-slate-100">
-          <div class="flex items-center space-x-2">
-            <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Aktivitas Terakhir</span>
-            <span id="arahBadge" class="text-xs font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 font-mono">ID &rarr; EN</span>
-          </div>
-          <span id="timestampLive" class="text-xs text-slate-400 font-mono">Menunggu data...</span>
+    <div class="stack">
+      <section class="card" aria-labelledby="h-transkrip">
+        <h2 id="h-transkrip">Percakapan terakhir</h2>
+        <div class="live-head">
+          <span class="badge" id="arahBadge">—</span>
+          <span class="stamp" id="timestampLive">menunggu data</span>
         </div>
 
-        <!-- Kalimat Asli -->
-        <div class="space-y-1.5">
-          <label class="text-xs font-semibold uppercase tracking-wider text-slate-500">Teks Masuk (Suara Pengguna):</label>
-          <div id="teksAsli" class="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-900 font-medium text-base leading-relaxed">
-            Belum ada rekaman suara yang diterima. Tahan tombol di ESP32 dan mulai berbicara.
-          </div>
+        <div class="pair">
+          <p class="label" id="lbl-asli">Masuk (suara pengguna)</p>
+          <p class="quote empty" id="teksAsli" aria-live="polite">Belum ada rekaman. Tahan tombol di ESP32 lalu bicara.</p>
         </div>
 
-        <!-- Kalimat Terjemahan -->
-        <div class="space-y-1.5">
-          <label class="text-xs font-semibold uppercase tracking-wider text-slate-500">Hasil Terjemahan (Disuarakan ke Speaker):</label>
-          <div id="teksTerjemahan" class="p-3.5 rounded-lg bg-emerald-50/60 border border-emerald-200 text-emerald-950 font-semibold text-lg leading-relaxed">
-            Menunggu ucapan pertama...
-          </div>
+        <div class="pair">
+          <p class="label" id="lbl-terj">Keluar (disuarakan ke speaker)</p>
+          <p class="quote out empty" id="teksTerjemahan">Menunggu ucapan pertama…</p>
         </div>
 
-        <!-- Pemutar Audio Hasil -->
-        <div class="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3 bg-slate-50 p-3 rounded-lg border border-slate-200">
-          <div class="flex items-center space-x-2.5 w-full sm:w-auto">
-            <span class="text-xs font-semibold text-slate-600 font-mono uppercase">Audio WAV:</span>
-            <audio id="audioPlayer" controls class="h-8 max-w-full sm:w-72">
-              Browser tidak mendukung elemen audio.
-            </audio>
-          </div>
-          <a id="btnUnduhAudio" href="#" target="_blank" class="text-xs font-semibold text-slate-700 hover:text-slate-900 hover:bg-slate-200 px-3 py-1.5 rounded border border-slate-300 transition-colors inline-flex items-center">
-            Unduh Berkas WAV &darr;
-          </a>
+        <div class="audio-row">
+          <span class="label mono" style="margin:0">WAV 16 kHz</span>
+          <audio id="audioPlayer" controls preload="none">
+            Browser tidak mendukung elemen audio.
+          </audio>
+          <a id="btnUnduhAudio" class="mono" href="#" download style="font-size:12.5px">unduh</a>
         </div>
-      </div>
+      </section>
 
-      <!-- Kolom 3: Metrik Performa & Latensi Sistem -->
-      <div class="bg-white rounded-lg border border-slate-200 p-5 shadow-sm space-y-4">
-        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500 pb-2 border-b border-slate-100">
-          Metrik Latensi & Spesifikasi
-        </h2>
+      <section class="card" aria-labelledby="h-uji">
+        <h2 id="h-uji">Uji cepat tanpa mikrofon</h2>
+        <form id="formUjiCepat">
+          <label class="label" for="inputTeksUji" style="position:absolute;left:-9999px">Kalimat uji</label>
+          <input type="text" id="inputTeksUji" placeholder="Ketik kalimat Indonesia atau Inggris…" autocomplete="off">
+          <button type="submit" class="primary" id="btnKirimUji">Terjemahkan</button>
+        </form>
+        <p class="hint">Sama persis dengan jalur alat: teks dikirim ke <span class="mono">/terjemah</span>, hasilnya masuk riwayat di bawah.</p>
+      </section>
 
-        <!-- Total Latensi -->
-        <div class="p-3.5 rounded-lg bg-slate-900 text-white space-y-1">
-          <span class="text-xs text-slate-400 font-medium">Total Waktu Respon Sistem</span>
-          <div class="flex items-baseline space-x-1.5">
-            <span id="totalWaktu" class="text-3xl font-extrabold font-mono text-emerald-400">0.00</span>
-            <span class="text-sm font-semibold text-slate-300 font-mono">detik</span>
-          </div>
+      <section class="card" aria-labelledby="h-riwayat">
+        <h2 id="h-riwayat">Riwayat · <span id="jumlahRiwayat" class="mono">0</span> percakapan</h2>
+        <div class="row head" aria-hidden="true">
+          <span>Arah</span><span>Teks asli</span><span>Terjemahan</span><span style="text-align:right">Latensi</span><span style="text-align:right">Audio</span>
         </div>
-
-        <!-- Breakdown Tahapan -->
-        <div class="space-y-3 pt-1">
-          <div>
-            <div class="flex justify-between text-xs font-semibold mb-1">
-              <span class="text-slate-600">1. STT Pengenal Suara (Whisper)</span>
-              <span id="waktuSTT" class="font-mono text-slate-900">-</span>
-            </div>
-            <div class="w-full bg-slate-100 rounded-full h-1.5">
-              <div id="barSTT" class="bg-blue-600 h-1.5 rounded-full" style="width: 0%"></div>
-            </div>
-          </div>
-
-          <div>
-            <div class="flex justify-between text-xs font-semibold mb-1">
-              <span class="text-slate-600">2. Penerjemahan AI (LLM)</span>
-              <span id="waktuTerjemah" class="font-mono text-slate-900">-</span>
-            </div>
-            <div class="w-full bg-slate-100 rounded-full h-1.5">
-              <div id="barTerjemah" class="bg-amber-600 h-1.5 rounded-full" style="width: 0%"></div>
-            </div>
-          </div>
-
-          <div>
-            <div class="flex justify-between text-xs font-semibold mb-1">
-              <span class="text-slate-600">3. TTS Sintesis Suara & WAV</span>
-              <span id="waktuSuara" class="font-mono text-slate-900">-</span>
-            </div>
-            <div class="w-full bg-slate-100 rounded-full h-1.5">
-              <div id="barSuara" class="bg-emerald-600 h-1.5 rounded-full" style="width: 0%"></div>
-            </div>
-          </div>
+        <div class="list" id="tabelRiwayatBody" role="list">
+          <p class="empty-row">Memuat riwayat…</p>
         </div>
-
-        <!-- Info Spesifikasi Hardware -->
-        <div class="pt-3 border-t border-slate-100 space-y-2 text-xs">
-          <div class="flex justify-between">
-            <span class="text-slate-500">Board Client:</span>
-            <span class="font-semibold text-slate-800">ESP32 DevKit V1</span>
-          </div>
-          <div class="flex justify-between">
-            <span class="text-slate-500">Audio In / Out:</span>
-            <span class="font-semibold text-slate-800">INMP441 / MAX98357A (I2S)</span>
-          </div>
-          <div class="flex justify-between">
-            <span class="text-slate-500">Format Streaming:</span>
-            <span class="font-semibold font-mono text-slate-800">WAV PCM 16kHz Mono</span>
-          </div>
-        </div>
-      </div>
+      </section>
     </div>
 
-    <!-- Area Uji Cepat Tanpa Alat Fisik -->
-    <div class="bg-white rounded-lg border border-slate-200 p-5 shadow-sm space-y-3">
-      <div class="flex items-center justify-between">
-        <h3 class="text-sm font-bold text-slate-900">Uji Cepat Penerjemah (Ketik Manual dari Browser)</h3>
-        <span class="text-xs text-slate-500">Berguna saat simulasi/demo tanpa membawa mikrokontroler fisik</span>
-      </div>
-      <form id="formUjiCepat" class="flex flex-col sm:flex-row gap-2">
-        <input type="text" id="inputTeksUji" placeholder="Ketik kalimat Bahasa Indonesia atau English di sini..." 
-               class="flex-1 px-3.5 py-2 text-sm rounded-md border border-slate-300 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-slate-900">
-        <button type="submit" id="btnKirimUji" class="px-4 py-2 bg-slate-900 text-white text-sm font-semibold rounded-md hover:bg-slate-800 transition-colors inline-flex items-center justify-center">
-          Kirim & Terjemahkan
-        </button>
-      </form>
+    <div class="stack">
+      <section class="card" aria-labelledby="h-metrik">
+        <h2 id="h-metrik">Latensi</h2>
+        <div class="total">
+          <b id="totalWaktu">0.00</b><span>detik total</span>
+        </div>
+
+        <div class="metric">
+          <div class="metric-top"><span>1 · Pengenal suara</span><b id="waktuSTT">—</b></div>
+          <div class="track"><div class="fill s1" id="barSTT"></div></div>
+        </div>
+        <div class="metric">
+          <div class="metric-top"><span>2 · Terjemah AI</span><b id="waktuTerjemah">—</b></div>
+          <div class="track"><div class="fill s2" id="barTerjemah"></div></div>
+        </div>
+        <div class="metric">
+          <div class="metric-top"><span>3 · Suara (TTS → WAV)</span><b id="waktuSuara">—</b></div>
+          <div class="track"><div class="fill s3" id="barSuara"></div></div>
+        </div>
+
+        <dl class="spec">
+          <div><dt>Board</dt><dd>ESP32 DevKit V1</dd></div>
+          <div><dt>Audio</dt><dd>INMP441 / MAX98357A</dd></div>
+          <div><dt>Format</dt><dd class="mono">WAV PCM 16 kHz mono</dd></div>
+          <div><dt>Model</dt><dd class="mono" id="specModel">—</dd></div>
+        </dl>
+      </section>
     </div>
 
-    <!-- Riwayat Percakapan -->
-    <div class="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
-      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50/50">
-        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-600">Log Riwayat Percakapan Terakhir</h3>
-        <span id="jumlahRiwayat" class="text-xs font-mono text-slate-500">0 percakapan</span>
-      </div>
-      <div class="overflow-x-auto">
-        <table class="w-full text-left text-xs border-collapse">
-          <thead>
-            <tr class="border-b border-slate-200 bg-slate-50 text-slate-500 font-semibold font-mono">
-              <th class="py-2.5 px-4 w-12">No</th>
-              <th class="py-2.5 px-4 w-28">Arah</th>
-              <th class="py-2.5 px-4">Teks Asli</th>
-              <th class="py-2.5 px-4">Hasil Terjemahan</th>
-              <th class="py-2.5 px-4 w-24">Latensi</th>
-              <th class="py-2.5 px-4 w-20 text-center">Audio</th>
-            </tr>
-          </thead>
-          <tbody id="tabelRiwayatBody" class="divide-y divide-slate-100 text-slate-800">
-            <tr>
-              <td colspan="6" class="py-6 text-center text-slate-400">Memuat data riwayat percakapan...</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
+  </div>
+</main>
 
-  </main>
+<footer>
+  <div class="wrap">
+    <span>Proyek IoT Semester Ganjil · TRPL Politani Samarinda</span>
+    <span class="mono">Kelompok 3 · Bhayu H253600447 · Haikal · Egi</span>
+  </div>
+</footer>
 
-  <!-- Footer -->
-  <footer class="bg-white border-t border-slate-200 py-3.5 mt-6">
-    <div class="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-2">
-      <p>Proyek IoT Semester Ganjil &bull; TRPL Politeknik Pertanian Negeri Samarinda</p>
-      <p class="font-mono">Kelompok 3: Bhayu Satria Sugara (H253600447) &bull; Haikal &bull; Egi</p>
-    </div>
-  </footer>
+<script>
+(function () {
+  "use strict";
+  var terakhir = null, terakhirMuat = 0, gagal = 0;
 
-  <!-- Script Pembaruan Data Real-Time -->
-  <script>
-    let rekamanTerakhir = null;
+  function el(id) { return document.getElementById(id); }
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  function sec(n) { return (typeof n === "number" ? n : 0).toFixed(2) + "s"; }
 
-    async function muatRiwayat() {
-      try {
-        const res = await fetch('/riwayat?batas=20');
-        if (!res.ok) return;
-        const json = await res.json();
-        const data = json.data || [];
-        
-        document.getElementById('jumlahRiwayat').innerText = `${data.length} percakapan`;
+  el("chipServer").textContent = ":" + (location.port || "80");
 
-        if (data.length > 0) {
-          const terbaru = data[data.length - 1];
-          
-          // Perbarui tampilan live jika ada rekaman baru
-          if (!rekamanTerakhir || rekamanTerakhir.audio_url !== terbaru.audio_url) {
-            rekamanTerakhir = terbaru;
-            perbaruiTampilanLive(terbaru);
-          }
+  function setStatus(kind, teks) {
+    var chip = el("chipStatus");
+    chip.className = "chip " + kind;
+    el("chipText").textContent = teks;
+  }
 
-          // Render tabel riwayat
-          renderTabel(data);
-        } else {
-          document.getElementById('tabelRiwayatBody').innerHTML = `
-            <tr><td colspan="6" class="py-6 text-center text-slate-400">Belum ada riwayat percakapan.</td></tr>
-          `;
+  function umur(ms) {
+    var s = Math.round(ms / 1000);
+    if (s < 2) return "baru saja";
+    if (s < 60) return s + " s lalu";
+    return Math.round(s / 60) + " mnt lalu";
+  }
+
+  function perbaruiLive(item) {
+    el("arahBadge").textContent = (item.arah || "id-en").toUpperCase().replace("-", " → ");
+    el("teksAsli").textContent = item.asli || "—";
+    el("teksAsli").classList.remove("empty");
+    el("teksTerjemahan").textContent = item.terjemahan || "—";
+    el("teksTerjemahan").classList.remove("empty");
+    el("totalWaktu").textContent = (item.total || 0).toFixed(2);
+
+    var w = item.waktu || {};
+    var stt = w.stt || 0, llm = w.terjemah || 0, tts = w.suara || 0;
+    var tot = item.total || (stt + llm + tts) || 1;
+    el("waktuSTT").textContent = w.stt === undefined ? "—" : sec(stt);
+    el("waktuTerjemah").textContent = sec(llm);
+    el("waktuSuara").textContent = sec(tts);
+    el("barSTT").style.width = Math.min(100, (stt / tot) * 100) + "%";
+    el("barTerjemah").style.width = Math.min(100, (llm / tot) * 100) + "%";
+    el("barSuara").style.width = Math.min(100, (tts / tot) * 100) + "%";
+
+    if (item.audio_url) {
+      el("audioPlayer").src = item.audio_url;
+      el("btnUnduhAudio").href = item.audio_url;
+      el("btnUnduhAudio").textContent = "unduh " + item.audio_url.split("/").pop();
+    }
+  }
+
+  function renderRiwayat(list) {
+    var box = el("tabelRiwayatBody");
+    el("jumlahRiwayat").textContent = list.length;
+    if (!list.length) {
+      box.innerHTML = '<p class="empty-row">Belum ada percakapan. Tekan tombol di alat atau kirim teks di atas.</p>';
+      return;
+    }
+    var balik = list.slice().reverse();
+    box.innerHTML = balik.map(function (it, i) {
+      var url = it.audio_url || "";
+      var tombol = url
+        ? '<button class="ghost" type="button" data-url="' + esc(url) + '" aria-label="Putar audio nomor ' + (i + 1) + '">Putar</button>'
+        : '<span class="mono" style="color:var(--muted)">—</span>';
+      return '<div class="row" role="listitem">' +
+        '<span class="dir">' + esc((it.arah || "id-en").toUpperCase()) + '</span>' +
+        '<span class="asli">' + esc(it.asli || "—") + '</span>' +
+        '<span class="terj">' + esc(it.terjemahan || "—") + '</span>' +
+        '<span class="lat">' + (it.total ? it.total.toFixed(2) + "s" : "—") + '</span>' +
+        '<span class="act">' + tombol + '</span>' +
+        '</div>';
+    }).join("");
+  }
+
+  async function muatRiwayat() {
+    try {
+      var res = await fetch("/riwayat?batas=20", { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      var json = await res.json();
+      var data = json.data || [];
+      gagal = 0;
+      terakhirMuat = Date.now();
+      renderRiwayat(data);
+      if (data.length) {
+        var baru = data[data.length - 1];
+        if (!terakhir || terakhir.audio_url !== baru.audio_url) {
+          terakhir = baru;
+          perbaruiLive(baru);
         }
-      } catch (err) {
-        console.error("Gagal memuat riwayat:", err);
       }
+    } catch (err) {
+      gagal += 1;
+      if (gagal >= 2) setStatus("off", "server tidak menjawab");
     }
+  }
 
-    function perbaruiTampilanLive(item) {
-      document.getElementById('arahBadge').innerText = (item.arah || 'id-en').toUpperCase().replace('-', ' → ');
-      document.getElementById('teksAsli').innerText = item.asli || '-';
-      document.getElementById('teksTerjemahan').innerText = item.terjemahan || '-';
-      document.getElementById('totalWaktu').innerText = (item.total || 0).toFixed(2);
-      document.getElementById('timestampLive').innerText = 'Baru saja diperbarui';
+  // Status jujur: "langsung" hanya bila data memang baru.
+  setInterval(function () {
+    if (!terakhirMuat) return;
+    var umurMs = Date.now() - terakhirMuat;
+    if (gagal >= 2) { setStatus("off", "server tidak menjawab"); return; }
+    if (umurMs > 8000) setStatus("stale", "data " + umur(umurMs));
+    else setStatus("live", "langsung · " + umur(umurMs));
+    el("timestampLive").textContent = terakhir ? "diperbarui " + umur(umurMs) : "menunggu data";
+  }, 1000);
 
-      const w = item.waktu || {};
-      const stt = w.stt || 0;
-      const t = w.terjemah || 0;
-      const s = w.suara || 0;
-      const tot = item.total || (stt + t + s) || 1;
+  // Delegasi klik: tidak ada onclick inline, tidak ada XSS lewat string.
+  el("tabelRiwayatBody").addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-url]");
+    if (!b) return;
+    var ap = el("audioPlayer");
+    ap.src = b.getAttribute("data-url");
+    ap.play().catch(function () {});
+  });
 
-      document.getElementById('waktuSTT').innerText = `${stt.toFixed(2)}s`;
-      document.getElementById('waktuTerjemah').innerText = `${t.toFixed(2)}s`;
-      document.getElementById('waktuSuara').innerText = `${s.toFixed(2)}s`;
-
-      document.getElementById('barSTT').style.width = `${Math.min(100, (stt / tot) * 100)}%`;
-      document.getElementById('barTerjemah').style.width = `${Math.min(100, (t / tot) * 100)}%`;
-      document.getElementById('barSuara').style.width = `${Math.min(100, (s / tot) * 100)}%`;
-
-      if (item.audio_url) {
-        const audioEl = document.getElementById('audioPlayer');
-        audioEl.src = item.audio_url;
-        document.getElementById('btnUnduhAudio').href = item.audio_url;
+  el("formUjiCepat").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    var input = el("inputTeksUji"), btn = el("btnKirimUji");
+    var val = input.value.trim();
+    if (!val) { input.focus(); return; }
+    btn.disabled = true; btn.textContent = "Memproses…";
+    try {
+      var res = await fetch("/terjemah?teks=" + encodeURIComponent(val), { method: "POST" });
+      if (!res.ok) {
+        var d = await res.json().catch(function () { return {}; });
+        el("timestampLive").textContent = "gagal: " + (d.detail || res.status);
+      } else {
+        input.value = "";
+        await muatRiwayat();
       }
+    } catch (err) {
+      el("timestampLive").textContent = "gagal terhubung ke server";
+    } finally {
+      btn.disabled = false; btn.textContent = "Terjemahkan";
     }
+  });
 
-    function renderTabel(list) {
-      const tbody = document.getElementById('tabelRiwayatBody');
-      const balik = [...list].reverse();
-      tbody.innerHTML = balik.map((item, idx) => `
-        <tr class="hover:bg-slate-50/80 transition-colors">
-          <td class="py-2.5 px-4 font-mono text-slate-400">${idx + 1}</td>
-          <td class="py-2.5 px-4 font-mono font-semibold text-slate-700">
-            <span class="inline-block px-1.5 py-0.5 rounded text-[11px] ${item.arah === 'id-en' ? 'bg-blue-50 text-blue-700' : 'bg-amber-50 text-amber-700'}">
-              ${(item.arah || 'id-en').toUpperCase()}
-            </span>
-          </td>
-          <td class="py-2.5 px-4 font-medium text-slate-900">${item.asli || '-'}</td>
-          <td class="py-2.5 px-4 text-emerald-900 font-semibold">${item.terjemahan || '-'}</td>
-          <td class="py-2.5 px-4 font-mono text-slate-600">${item.total ? item.total.toFixed(2) + 's' : '-'}</td>
-          <td class="py-2.5 px-4 text-center">
-            ${item.audio_url ? `
-              <button onclick="putarSuara('${item.audio_url}')" class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-mono text-[11px] transition-colors">
-                ▶ Putar
-              </button>
-            ` : '-'}
-          </td>
-        </tr>
-      `).join('');
-    }
+  fetch("/sehat").then(function (r) { return r.json(); }).then(function (d) {
+    el("specModel").textContent = d.model_terjemah || "—";
+  }).catch(function () {
+    el("specModel").textContent = "—";
+  });
 
-    function putarSuara(url) {
-      const audio = document.getElementById('audioPlayer');
-      audio.src = url;
-      audio.play();
-    }
-
-    // Uji Cepat Manual dari Browser
-    document.getElementById('formUjiCepat').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const input = document.getElementById('inputTeksUji');
-      const val = input.value.trim();
-      if (!val) return;
-
-      const btn = document.getElementById('btnKirimUji');
-      btn.disabled = true;
-      btn.innerText = 'Menerjemahkan...';
-
-      try {
-        const res = await fetch(`/terjemah?teks=${encodeURIComponent(val)}`, { method: 'POST' });
-        if (res.ok) {
-          input.value = '';
-          await muatRiwayat();
-        } else {
-          alert('Gagal menerjemahkan teks uji');
-        }
-      } catch (err) {
-        alert('Error koneksi ke server');
-      } finally {
-        btn.disabled = false;
-        btn.innerText = 'Kirim & Terjemahkan';
-      }
-    });
-
-    // Inisialisasi dan polling live tiap 1.5 detik
-    document.getElementById('port-server').textContent = ':' + (location.port || '80');
-    muatRiwayat();
-    setInterval(muatRiwayat, 1500);
-  </script>
+  setStatus("stale", "menghubungkan…");
+  muatRiwayat();
+  setInterval(muatRiwayat, 1500);
+})();
+</script>
 </body>
 </html>
