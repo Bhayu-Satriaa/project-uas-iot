@@ -53,7 +53,7 @@ Dokumen ini adalah memori permanen untuk asisten AI (Antigravity, Hermes, atau C
   - GND ➔ GND
   - BCLK (Bit Clock) ➔ GPIO 26
   - LRC (Left/Right Clock) ➔ GPIO 25
-  - DIN (Digital Audio In) ➔ GPIO 22
+  - DIN (Digital Audio In) ➔ GPIO 14
   - GAIN / SD ➔ Default (tidak disambung / 9dB)
   - Terminal OUT+ & OUT- ➔ 2 kabel speaker 8Ω 3W
 - **Tombol & Indikator LED (7 GPIO Bebas Konflik):**

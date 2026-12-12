@@ -60,7 +60,7 @@
     [ "mic:1", "esp:D34", "blue", [ "h0" ] ],
     [ "mic:2", "esp:GND.3", "black", [ "h0" ] ],
 
-    [ "spk:2", "esp:D22", "purple", [ "h0" ] ],
+    ["spk:2", "esp:D14", "purple", [ "h0" ] ],
     [ "spk:1", "esp:GND.3", "black", [ "h0" ] ]
   ],
   "serialMonitor": { "display": "always", "newline": "lf" },

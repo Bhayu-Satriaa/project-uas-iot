@@ -153,7 +153,7 @@ MODUL MAX98357A (Amplifier I2S DAC Output) --> ESP32 DevKit:
   - GND   -----> GND
   - BCLK  -----> GPIO 26     (Bit Clock)
   - LRC   -----> GPIO 25     (Left/Right Clock)
-  - DIN   -----> GPIO 22     (Digital Audio IN)
+  - DIN   -----> GPIO 14     (Digital Audio IN)
   - GAIN  -----> Tidak disambung / GND (Gain default 9dB)
   - SD    -----> Tidak disambung (Default ON)
   - Terminal Sekrup (OUT+ & OUT-) -----> 2 Kabel Speaker 8 Ohm 3 Watt

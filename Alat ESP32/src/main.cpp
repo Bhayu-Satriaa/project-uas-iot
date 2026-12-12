@@ -9,7 +9,7 @@
  *
  * Pengkabelan:
  *   Mikrofon INMP441   : SCK->32, WS->33, SD->34, VCC->3V3, GND
- *   Amplifier MAX98357A: BCLK->26, LRC->25, DIN->22, VIN->5V, GND
+ *   Amplifier MAX98357A: BCLK->26, LRC->25, DIN->14, VIN->5V, GND
  *   LCD I2C (opsional) : SDA->21, SCL->22, VCC->5V, GND
  *   Tombol             : kaki 1->27, kaki 2->GND
  *   LED Status (1 LED) : GPIO 13 (lewat resistor 220 ohm, katoda ke GND)
@@ -29,10 +29,14 @@
 // WiFi Multi: Alat otomatis tersambung ke hotspot terdekat tanpa flash ulang
 WiFiMulti wifiMulti;
 
-// Server penerjemah (Laptop / Cloud tunnel)
-const char *SERVER = "http://192.168.144.26:8001";  // IP laptop (Mint) + port server; cek `ip -4 addr`
+// Server penerjemah (laptop pemilik server). Bisa ditimpa saat build:
+//   pio run -t upload --project-option "build_flags=-DSERVER_URL=\"http://192.168.1.10:8001\""
+#ifndef SERVER_URL
+#define SERVER_URL "http://192.168.200.12:8001"   // cek IP laptop: `ip -4 addr` di Mint
+#endif
+const char *SERVER = SERVER_URL;
 // Di simulator Wokwi, laptop bisa dijangkau lewat host.wokwi.internal:
-const char *SERVER_SIM = "http://host.wokwi.internal:8000";
+const char *SERVER_SIM = "http://host.wokwi.internal:8001";
 static String alamatServer = SERVER;               // dipilih otomatis saat WiFi tersambung
 
 #define PIN_TOMBOL 27
@@ -50,7 +54,7 @@ const size_t   UKURAN_WAV  = MAKS_SAMPEL * 2 + 44;
 #define MIC_SD  34
 #define AMP_BCLK 26
 #define AMP_LRC  25
-#define AMP_DIN  22
+#define AMP_DIN  14             // mengikuti rancangan Haikal (dulu 22, GPIO 22 kini bebas)
 
 #if PAKAI_LCD
 LiquidCrystal_I2C lcd(0x27, 16, 2);

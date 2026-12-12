@@ -73,7 +73,7 @@
 
     [ "amp:VIN", "esp:VIN", "red", [ "h0" ] ],
     [ "amp:GND", "esp:GND.2", "black", [ "h0" ] ],
-    [ "amp:DIN", "esp:D22", "purple", [ "h0" ] ],
+    [ "amp:DIN", "esp:D14", "purple", [ "h0" ] ],
     [ "amp:BCLK", "esp:D26", "orange", [ "h0" ] ],
     [ "amp:LRC", "esp:D25", "yellow", [ "h0" ] ],
 

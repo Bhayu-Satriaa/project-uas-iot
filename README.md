@@ -72,7 +72,7 @@ Alat menggunakan rancangan **Headless Mode (#define PAKAI_LCD 0)** dan **1 Statu
 | | GND | **GND** | Ground bersama |
 | | BCLK | **GPIO 26** | Bit Clock I2S Output |
 | | LRC | **GPIO 25** | Left/Right Clock (WSEL) |
-| | DIN | **GPIO 22** | Digital Audio Input |
+| | DIN | **GPIO 14** | Digital Audio Input |
 | | OUT+ & OUT- | Speaker 8Ω 3W | Terminal 2 kabel speaker mini |
 | **Push Button (Push-to-Talk)** | Kaki 1 / 2 | **GPIO 27 & GND** | Internal `INPUT_PULLUP` (tanpa resistor luar) |
 | **LED Indikator Status (1 LED)** | Anoda / Katoda | **GPIO 13 & GND** | Seri R 220Ω (Atau onboard LED GPIO 2) |

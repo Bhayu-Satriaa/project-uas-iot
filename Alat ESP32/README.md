@@ -17,20 +17,20 @@ Arah terjemahan ditentukan otomatis oleh server dari bahasa yang terdeteksi.
 |---|---|---|---|
 | Mikrofon INMP441 | SCK | GPIO 32 | |
 | | WS | GPIO 33 | |
-| | SD | GPIO 34 | |
-| | VCC / GND | 3V3 / GND | **Jangan 5 V** |
+| | SD | GPIO 34 | input-only, memang untuk data |
+| | L/R | GND | mengunci ke kanal kiri |
+| | VDD | **3V3** | **jangan VIN/5 V** — INMP441 maks 3,6 V |
+| | GND | GND | |
 | Amplifier MAX98357A | BCLK | GPIO 26 | |
 | | LRC | GPIO 25 | |
-| | DIN | GPIO 22 | |
-| | VIN / GND | 5V (VIN) / GND | butuh 5 V |
-| LCD I2C 16x2 | SDA | GPIO 21 | alamat 0x27 |
-| | SCL | GPIO 22 | |
-| | VCC / GND | 5V / GND | |
-| Tombol | kaki 1 | GPIO 27 | |
-| | kaki 2 | GND | memakai `INPUT_PULLUP`, tanpa resistor |
-| LED merah | anoda | GPIO 13 | lewat resistor 220 Ω, katoda ke GND |
-| LED hijau | anoda | GPIO 12 | lewat resistor 220 Ω |
-| Baterai | 5 V | VIN | lihat catatan daya di bawah |
+| | DIN | GPIO 14 | rancangan Haikal (dulu 22) |
+| | VIN | 5 V (VIN) | butuh 5 V dari booster |
+| | GND | GND | |
+| Tombol PTT | kaki 1 | GPIO 27 | `INPUT_PULLUP`, tanpa resistor |
+| | kaki 2 | GND | |
+| LED status (1 LED) | anoda | GPIO 13 | seri 220 Ω, katoda ke GND |
+| Speaker 8Ω 3W | + / − | OUT+ / OUT− amp | langsung ke terminal amp |
+| Baterai | 5 V | VIN | lewat TP4056 + booster |
 
 Catatan: Standar pengujian proyek saat ini menggunakan **Mode Headless (#define PAKAI_LCD 0)** bebas konflik pin. Teks terjemahan & transkrip otomatis tersimpan di log server (`riwayat.jsonl`) dan live visualizer (`/monitor`).
 
