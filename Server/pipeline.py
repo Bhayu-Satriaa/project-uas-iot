@@ -7,7 +7,9 @@ Versi sederhana (tanpa musik, satu tombol):
 """
 import base64
 import json
+import os
 import pathlib
+import threading
 import time
 import uuid
 
@@ -83,17 +85,28 @@ def terjemah(teks, arah="id-en"):
     return hasil
 
 
-def buat_suara(teks, bahasa="en"):
-    """Hasilkan suara dari teks. Kembalian: byte MP3."""
-    r = requests.post(f"{GATEWAY_URL}/v1/audio/speech", headers=HEAD,
-                      json={"model": f"edge-tts/{SUARA[bahasa]}", "input": teks,
-                            "response_format": "mp3"},
-                      timeout=120)
+def buat_suara(teks, bahasa="en", percobaan=3):
+    """Hasilkan suara dari teks. Kembalian: byte MP3.
+
+    Edge-TTS lewat gateway sesekali membalas 502 ("Bing TTS failed: 500") -
+    terukur 1 dari 5 permintaan. Karena itu diulang sebelum menyerah.
+    """
+    data = {"model": f"edge-tts/{SUARA[bahasa]}", "input": teks, "response_format": "mp3"}
+    for i in range(percobaan):
+        r = requests.post(f"{GATEWAY_URL}/v1/audio/speech", headers=HEAD, json=data, timeout=120)
+        if r.status_code == 200 and r.content:
+            return r.content
+        if i < percobaan - 1:
+            time.sleep(0.5 * (i + 1))
     r.raise_for_status()
     return r.content
 
 
 _model_stt = None
+# Hanya satu rekaman diproses sekaligus. Tanpa ini, 3-4 kiriman alat yang
+# bersamaan membuat whisper memakai 400-500% CPU dan seluruh server (termasuk
+# halaman /monitor dan /alat) berhenti menjawab.
+_kunci_stt = threading.Lock()
 
 
 def _muat_stt():
@@ -117,6 +130,59 @@ def siapkan_stt():
         return False
 
 
+def puncak_audio(berkas_audio):
+    """Puncak amplitudo PCM 16 bit. 0 = rekaman benar-benar kosong (mic tak kirim data)."""
+    import wave
+    try:
+        with wave.open(str(berkas_audio), "rb") as w:
+            if w.getsampwidth() != 2:
+                return None
+            data = w.readframes(w.getnframes())
+    except Exception:
+        return None
+    if not data:
+        return 0
+    import array
+    sampel = array.array("h")
+    sampel.frombytes(data[: len(data) // 2 * 2])
+    return max(max(sampel), -min(sampel)) if sampel else 0
+
+
+def _normalisasi(berkas_audio, target=0.85):
+    """Naikkan volume rekaman alat supaya Whisper tidak mendengar 'suara jauh'.
+
+    Rekaman ESP32 terukur RMS 0,008 (-42 dBFS) sementara rentang penuh 1,0 -
+    level seperti ini membuat pengenal bahasa gagal (hasilnya aksara acak).
+    Kembalian: path berkas sementara, atau berkas asli bila bukan WAV 16 bit.
+    """
+    import tempfile
+    import wave
+
+    import numpy as np
+    try:
+        with wave.open(str(berkas_audio), "rb") as w:
+            if w.getsampwidth() != 2:
+                return str(berkas_audio)
+            fs, kanal = w.getframerate(), w.getnchannels()
+            data = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
+    except Exception:
+        return str(berkas_audio)
+    if not data.size:
+        return str(berkas_audio)
+    puncak = float(np.abs(data).max()) / 32768.0
+    if puncak < 1e-4 or puncak >= target:
+        return str(berkas_audio)
+    skala = min(8.0, target / puncak)          # batasi supaya derau tidak ikut meledak
+    hasil = np.clip(data.astype(np.float32) * skala, -32768, 32767).astype(np.int16)
+    tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
+    with wave.open(tmp.name, "wb") as w:
+        w.setnchannels(kanal)
+        w.setsampwidth(2)
+        w.setframerate(fs)
+        w.writeframes(hasil.tobytes())
+    return tmp.name
+
+
 def stt_lokal(berkas_audio, bahasa=None):
     """Pengenal suara lokal (faster-whisper).
 
@@ -127,9 +193,25 @@ def stt_lokal(berkas_audio, bahasa=None):
         model = _muat_stt()
     except ImportError:
         raise RuntimeError("pengenal suara belum terpasang (faster-whisper tidak ada)")
-    segmen, info = model.transcribe(berkas_audio, language=bahasa, beam_size=1,
-                                   without_timestamps=True, condition_on_previous_text=False)
-    teks = " ".join(s.text.strip() for s in segmen).strip()
+    if not _kunci_stt.acquire(timeout=90):
+        raise RuntimeError("server masih memproses rekaman lain, coba lagi sebentar")
+    siap = _normalisasi(berkas_audio)
+    try:
+        segmen, info = model.transcribe(siap, language=bahasa, beam_size=1,
+                                       without_timestamps=True, condition_on_previous_text=False,
+                                       vad_filter=True)
+        teks = " ".join(s.text.strip() for s in segmen).strip()
+    finally:
+        try:
+            _kunci_stt.release()
+        except RuntimeError:
+            pass
+        if siap != str(berkas_audio):
+            try:
+                import os
+                os.unlink(siap)
+            except OSError:
+                pass
     if not teks:
         raise RuntimeError("tidak ada suara terbaca pada rekaman")
     return teks, getattr(info, "language", "id")
@@ -184,6 +266,12 @@ def proses(arah=None, teks=None, berkas_audio=None, simpan_riwayat=True):
     if teks is None:
         if not berkas_audio:
             raise ValueError("isi salah satu: teks atau berkas_audio")
+        puncak = puncak_audio(berkas_audio)
+        if puncak == 0:
+            raise RuntimeError(
+                "rekaman kosong (semua sampel 0): mikrofon tidak mengirim data. "
+                "Cek VDD mic di 3V3, L/R ke GND, SCK=32 WS=33 SD=34, dan kabel data tidak tertukar"
+            )
         teks, waktu["stt"] = _ukur(stt_lokal, berkas_audio)
         if isinstance(teks, tuple):
             teks, bahasa_sumber = teks
@@ -212,11 +300,14 @@ def proses(arah=None, teks=None, berkas_audio=None, simpan_riwayat=True):
         "audio_url": f"/suara/{nama_wav or nama}",
         "audio_url_mp3": f"/suara/{nama}",
         "format_untuk_alat": "wav" if nama_wav else "mp3",
-        "audio_b64": base64.b64encode(audio).decode(),
         "ukuran_audio": len(audio),
         "waktu": waktu,
         "total": round(sum(waktu.values()), 2),
     })
+    # audio_b64 sangat besar (~15 KB) dan membuat ESP32 kehabisan buffer JSON,
+    # jadi hanya dikirim bila diminta lewat SERTAKAN_B64=1.
+    if os.getenv("SERTAKAN_B64") == "1":
+        hasil["audio_b64"] = base64.b64encode(audio).decode()
 
     if simpan_riwayat:
         with open(BERKAS_RIWAYAT, "a", encoding="utf-8") as f:
