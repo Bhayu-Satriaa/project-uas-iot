@@ -85,21 +85,55 @@ def terjemah(teks, arah="id-en"):
     return hasil
 
 
-def buat_suara(teks, bahasa="en", percobaan=3):
+_UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126 Safari/537.36"}
+
+
+def _suara_google(teks, bahasa="en"):
+    """Cadangan TTS: endpoint Google Translate TTS (tanpa kunci, terukur 200).
+
+    Dipakai karena Edge-TTS Microsoft diblokir penuh sejak Des 2026
+    (gateway: "Bing TTS failed: 401 - ShowCaptcha"; edge-tts lokal: 403).
+    Batas ~200 karakter per permintaan, jadi teks dipotong per kalimat.
+    """
+    kode = "id" if bahasa == "id" else "en"
+    potong, kini = [], ""
+    for kata in teks.split():
+        if len(kini) + len(kata) + 1 > 180:
+            potong.append(kini)
+            kini = kata
+        else:
+            kini = f"{kini} {kata}".strip()
+    if kini:
+        potong.append(kini)
+
+    hasil = b""
+    for bagian in potong or [teks]:
+        r = requests.get("https://translate.google.com/translate_tts",
+                         params={"ie": "UTF-8", "q": bagian, "tl": kode, "client": "tw-ob"},
+                         headers=_UA, timeout=30)
+        if r.status_code != 200 or not r.content:
+            raise RuntimeError(f"TTS cadangan gagal (HTTP {r.status_code})")
+        hasil += r.content
+    return hasil
+
+
+def buat_suara(teks, bahasa="en", percobaan=2):
     """Hasilkan suara dari teks. Kembalian: byte MP3.
 
-    Edge-TTS lewat gateway sesekali membalas 502 ("Bing TTS failed: 500") -
-    terukur 1 dari 5 permintaan. Karena itu diulang sebelum menyerah.
+    Urutan: Edge-TTS lewat gateway -> Google Translate TTS. Edge-TTS sempat
+    diblokir total, jadi jalur kedua ini yang membuat TTS tetap hidup.
     """
     data = {"model": f"edge-tts/{SUARA[bahasa]}", "input": teks, "response_format": "mp3"}
     for i in range(percobaan):
-        r = requests.post(f"{GATEWAY_URL}/v1/audio/speech", headers=HEAD, json=data, timeout=120)
-        if r.status_code == 200 and r.content:
-            return r.content
+        try:
+            r = requests.post(f"{GATEWAY_URL}/v1/audio/speech", headers=HEAD, json=data, timeout=60)
+            if r.status_code == 200 and r.content:
+                return r.content
+        except requests.RequestException:
+            pass
         if i < percobaan - 1:
-            time.sleep(0.5 * (i + 1))
-    r.raise_for_status()
-    return r.content
+            time.sleep(0.3)
+    return _suara_google(teks, bahasa)
 
 
 _model_stt = None
@@ -198,8 +232,7 @@ def stt_lokal(berkas_audio, bahasa=None):
     siap = _normalisasi(berkas_audio)
     try:
         segmen, info = model.transcribe(siap, language=bahasa, beam_size=1,
-                                       without_timestamps=True, condition_on_previous_text=False,
-                                       vad_filter=True)
+                                       without_timestamps=True, condition_on_previous_text=False)
         teks = " ".join(s.text.strip() for s in segmen).strip()
     finally:
         try:
