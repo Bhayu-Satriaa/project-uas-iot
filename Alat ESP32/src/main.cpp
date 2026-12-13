@@ -153,7 +153,11 @@ static WiFiClientSecure *tls = nullptr;
 
 bool mulaiHttp(HTTPClient &http, const String &url) {
   if (url.startsWith("https")) {
-    if (!tls) { tls = new WiFiClientSecure(); tls->setInsecure(); }
+    if (!tls) {
+      tls = new WiFiClientSecure();
+      tls->setInsecure();
+      tls->setTimeout(30);          // detik; default terlalu pendek untuk tunnel
+    }
     return http.begin(*tls, url);
   }
   return http.begin(url);
@@ -173,6 +177,7 @@ size_t rekam() {
   int64_t jumlah = 0;
 
   bool mulai = false;
+  int32_t dengung = 0;
   uint32_t tMulai = millis(), tBicara = 0;
 
   while (terkumpul < MAKS_SAMPEL) {
@@ -198,10 +203,14 @@ size_t rekam() {
     int32_t kuat = (puncakKiri > puncakKanan ? puncakKiri : puncakKanan) >> 17;
     uint32_t sekarang = millis();
     if (!mulai) {
-      if (kuat > AMBANG_BICARA) {                 // suara pertama terdeteksi
+      // Ambang adaptif: ukur dengung ruangan dulu, bicara harus 2,5x di atasnya.
+      if (kuat > dengung) dengung = kuat;
+      int32_t ambang = AMBANG_BICARA;
+      if (dengung * 5 / 2 > ambang) ambang = dengung * 5 / 2;
+      if (kuat > ambang) {                        // suara pertama terdeteksi
         mulai = true;
         tBicara = sekarang;
-        Serial.println("bicara terdeteksi, merekam...");
+        Serial.printf("bicara terdeteksi (dengung %d, ambang %d)\n", (int)dengung, (int)ambang);
       } else if (sekarang - tMulai > TUNGGU_BICARA_MS) {
         Serial.println("tidak ada suara dalam 5 detik");
         break;
@@ -218,12 +227,18 @@ size_t rekam() {
       // >>16 terbukti clip (puncak 1,0) saat mulut 2 cm; >>17 memberi ruang
       // kepala, sisanya diangkat oleh normalisasi volume di server.
       int16_t s = (int16_t)(mentah >> 17);
+      // Batasi lompatan satu sampel: mic kadang mengeluarkan spike 0x80xxxxxx
+      // (tanda berbalik) yang membuat puncak palsu dan merusak STT.
+      if (terkumpul && abs((int)s - (int)sampel[terkumpul - 1]) > 6000)
+        s = sampel[terkumpul - 1];
       sampel[terkumpul++] = s;
       jumlah += s;
       int32_t a = s < 0 ? -s : s;
       if (a > puncak) { puncak = a; mentahPuncak = mentah; }
     }
-    if (kuat > AMBANG_DIAM) tBicara = sekarang;
+    int32_t ambangDiam = AMBANG_DIAM;
+    if (dengung * 3 / 2 > ambangDiam) ambangDiam = dengung * 3 / 2;
+    if (kuat > ambangDiam) tBicara = sekarang;
     else if (sekarang - tBicara > DIAM_MS && terkumpul > (size_t)(LAJU_SAMPEL / 2)) {
       Serial.println("hening terdeteksi, rekaman selesai");
       break;
@@ -268,8 +283,10 @@ void putarDariServer(const String &url) {
   HTTPClient http;
   http.setTimeout(60000);
   int kode = 0;
+  http.useHTTP10(true);
   for (int coba = 0; coba < 2; coba++) {          // GET suara sesekali gagal -11
     mulaiHttp(http, url);
+    http.addHeader("Connection", "close");
     kode = http.GET();
     if (kode == 200) break;
     Serial.printf("coba %d gagal ambil suara: %d\n", coba + 1, kode);
@@ -303,7 +320,9 @@ bool kirimDanPutar(size_t panjangData) {
   tulisHeaderWav(wav, panjangData);
   HTTPClient http;
   mulaiHttp(http, alamatServer + "/terjemah");
-  http.setTimeout(60000);  // 60 detik: STT lokal + terjemah bisa 8-20 detik
+  http.setTimeout(60000);
+  http.useHTTP10(true);                       // framing sederhana, hindari -11
+  http.addHeader("Connection", "close");
   http.addHeader("Content-Type", "audio/wav");
   int kode = http.POST(wav, panjangData + 44);
   if (kode != 200) {
@@ -366,7 +385,7 @@ void setup() {
   tampil("Mencari WiFi...", "Hotspot / Kampus");
 
   uint32_t t0 = millis();
-  while (wifiMulti.run() != WL_CONNECTED && millis() - t0 < 15000) {
+  while (wifiMulti.run() != WL_CONNECTED && millis() - t0 < 20000) {
     setLed(true);
     delay(150);
     setLed(false);
@@ -374,6 +393,27 @@ void setup() {
     Serial.print(".");
   }
   Serial.println();
+
+  // Diagnosa: kalau gagal, tampilkan jaringan yang benar-benar terlihat alat.
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println("wifiMulti gagal. Memindai jaringan 2,4 GHz...");
+    int n = WiFi.scanNetworks();
+    Serial.printf("terdeteksi %d jaringan:\n", n);
+    for (int i = 0; i < n && i < 15; i++)
+      Serial.printf("  %2d. %-32s %d dBm %s\n", i + 1, WiFi.SSID(i).c_str(),
+                    WiFi.RSSI(i), WiFi.encryptionType(i) == WIFI_AUTH_OPEN ? "terbuka" : "terkunci");
+    WiFi.scanDelete();
+
+    // Coba langsung tanpa WiFiMulti (kadang pemindaian WiFiMulti melewatkan AP).
+    Serial.println("mencoba langsung: Penerjemah_Hotspot");
+    WiFi.begin("Penerjemah_Hotspot", "12345678");
+    uint32_t t1 = millis();
+    while (WiFi.status() != WL_CONNECTED && millis() - t1 < 20000) {
+      setLed(true); delay(120); setLed(false); delay(120);
+      Serial.print("#");
+    }
+    Serial.println();
+  }
 
   if (WiFi.status() == WL_CONNECTED) {
     Serial.printf("WiFi Tersambung! SSID: %s | IP: %s\n", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
