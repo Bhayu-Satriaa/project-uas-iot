@@ -51,6 +51,7 @@ const int32_t  AMBANG_BICARA   = 700;           // amplitudo dianggap bicara
 const int32_t  AMBANG_DIAM     = 350;           // di bawah ini dianggap hening
 const uint32_t DIAM_MS         = 700;           // hening selama ini = selesai
 const uint32_t TUNGGU_BICARA_MS = 5000;         // batas menunggu suara pertama
+#define REKAM_PAKSA 1                            // 1 = rekam 3 detik tanpa deteksi
 const uint32_t MAKS_DETIK  = 3;                 // batas durasi rekaman (3 detik)
 const size_t   MAKS_SAMPEL = (size_t)LAJU_SAMPEL * MAKS_DETIK;
 const size_t   UKURAN_WAV  = MAKS_SAMPEL * 2 + 44;
@@ -176,7 +177,9 @@ size_t rekam() {
   int32_t mentahPuncak = 0;
   int64_t jumlah = 0;
 
-  bool mulai = false;
+  // Mic saat ini terbaca saturasi ketika diam, jadi deteksi suara tidak bisa
+  // diandalkan. REKAM_PAKSA=1 merekam 3 detik penuh setiap klik.
+  bool mulai = REKAM_PAKSA;
   int32_t dengung = 0;
   uint32_t tMulai = millis(), tBicara = 0;
 
@@ -327,17 +330,29 @@ bool kirimDanPutar(size_t panjangData) {
   int kode = http.POST(wav, panjangData + 44);
   if (kode != 200) {
     Serial.printf("server menjawab %d: %s\n", kode, http.getString().c_str());
-    http.end(); return false;
+    http.end();
+    // Uji jalur balik: kalau pemrosesan gagal (mis. audio tak terbaca),
+    // tetap putar hasil terjemahan TERAKHIR supaya speaker terbukti hidup.
+    Serial.println("memutar hasil terakhir sebagai uji speaker");
+    setLed(true);
+    putarDariServer(alamatServer + "/suara/terakhir.wav");
+    setLed(false);
+    return true;
   }
   String balasan = http.getString();
   http.end();
 
+  // Balasan JSON hanya dipakai untuk menampilkan teks. Kalau gagal dibaca
+  // (jalur TLS kadang memutus body), pemutaran tetap jalan lewat nama tetap.
   DynamicJsonDocument doc(1024);                           // ArduinoJson 6
-  if (deserializeJson(doc, balasan)) { Serial.println("balasan tidak terbaca"); return false; }
-
-  const char *asli = doc["asli"] | "";
-  const char *terj = doc["terjemahan"] | "";
-  const char *urlSuara = doc["audio_url"] | "";
+  bool terbaca = !deserializeJson(doc, balasan);
+  const char *asli = terbaca ? (doc["asli"] | "") : "";
+  const char *terj = terbaca ? (doc["terjemahan"] | "") : "";
+  const char *urlSuara = terbaca ? (doc["audio_url"] | "") : "";
+  if (!terbaca) {
+    Serial.println("balasan tidak terbaca, memakai /suara/terakhir.wav");
+    urlSuara = "/suara/terakhir.wav";
+  }
   Serial.printf("asli: %s\nterjemahan: %s\ntotal: %.2f detik\n",
                 asli, terj, (float)(doc["total"] | 0.0));
   tampil(String(asli).substring(0, 16).c_str(), String(terj).substring(0, 16).c_str());

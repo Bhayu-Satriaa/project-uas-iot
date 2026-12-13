@@ -328,6 +328,16 @@ def proses(arah=None, teks=None, berkas_audio=None, simpan_riwayat=True):
         nama_wav = nama.replace(".mp3", ".wav")
         (DIR_SUARA / nama_wav).write_bytes(wav)
 
+    # Nama tetap supaya alat bisa memutar hasil terakhir tanpa perlu membaca
+    # JSON balasan (jalur TLS ke tunnel rawan timeout saat membaca body).
+    try:
+        import shutil
+        if nama_wav:
+            shutil.copyfile(DIR_SUARA / nama_wav, DIR_SUARA / "terakhir.wav")
+        shutil.copyfile(DIR_SUARA / nama, DIR_SUARA / "terakhir.mp3")
+    except OSError:
+        pass
+
     hasil.update({
         # alat memakai audio_url; bila WAV tersedia, pakai itu
         "audio_url": f"/suara/{nama_wav or nama}",
