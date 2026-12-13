@@ -77,6 +77,15 @@ def suara(nama: str):
     return FileResponse(berkas, media_type=jenis)
 
 
+@app.get("/statis/{nama}")
+def statis(nama: str):
+    """Berkas tampilan bersama (CSS/JS) supaya /monitor dan /alat satu bahasa visual."""
+    berkas = DIR_SERVER / "statis" / nama
+    if not berkas.exists() or berkas.suffix not in (".css", ".js", ".svg", ".png", ".woff2"):
+        raise HTTPException(404, "berkas statis tidak ditemukan")
+    return FileResponse(berkas)
+
+
 @app.get("/riwayat")
 def riwayat(batas: int = 20):
     if not BERKAS_RIWAYAT.exists():

@@ -1,248 +1,267 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Alat Virtual — Uji Pipeline Penerjemah</title>
-<style>
-  :root {
-    --bg: #f7f8fa; --card: #ffffff; --ink: #14202b; --muted: #5b6b7a;
-    --line: #e2e8ef; --accent: #0f766e; --accent-soft: #e6f4f1;
-    --warn-bg: #fff7ed; --warn-line: #fed7aa; --warn-ink: #9a3412;
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; padding: 32px 20px 64px; background: var(--bg); color: var(--ink);
-    font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  }
-  main { max-width: 880px; margin: 0 auto; }
-  h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: -0.01em; }
-  .sub { color: var(--muted); margin: 0 0 24px; font-size: 14px; }
-  .card {
-    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
-    padding: 20px; margin-bottom: 16px;
-  }
-  .card h2 { font-size: 15px; margin: 0 0 14px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
-  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-  button {
-    font: inherit; font-weight: 600; border-radius: 8px; border: 1px solid var(--accent);
-    background: var(--accent); color: #fff; padding: 10px 18px; cursor: pointer;
-  }
-  button:disabled { background: #cbd5e1; border-color: #cbd5e1; cursor: not-allowed; }
-  button.ghost { background: #fff; color: var(--accent); }
-  input[type=text] {
-    font: inherit; flex: 1 1 280px; padding: 10px 12px; border: 1px solid var(--line);
-    border-radius: 8px; background: #fff; color: var(--ink);
-  }
-  .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; }
-  .ok { background: var(--accent-soft); color: var(--accent); }
-  .no { background: var(--warn-bg); color: var(--warn-ink); border: 1px solid var(--warn-line); }
-  .warn {
-    background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn-ink);
-    border-radius: 10px; padding: 12px 14px; font-size: 14px; margin-bottom: 16px;
-  }
-  .warn[hidden] { display: none; }
-  #status { color: var(--muted); font-size: 13px; min-height: 20px; }
-  .hasil { margin-top: 16px; }
-  .hasil dt { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-top: 12px; }
-  .hasil dd { margin: 2px 0 0; font-size: 17px; }
-  .angka { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
-  .angka div { font-size: 13px; color: var(--muted); }
-  .angka b { display: block; font-size: 18px; color: var(--ink); font-variant-numeric: tabular-nums; }
-  audio { width: 100%; margin-top: 14px; }
-  pre { background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 8px; font-size: 12px; overflow: auto; max-height: 220px; }
-  .rec { background: #dc2626 !important; border-color: #dc2626 !important; }
-</style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light">
+<title>Alat Virtual — Speaker Penerjemah</title>
+<link rel="stylesheet" href="/statis/app.css">
 </head>
 <body>
-<main>
-  <h1>Alat Virtual</h1>
-  <p class="sub">Pengganti ESP32 untuk menguji pipeline: rekam suara dari mikrofon laptop atau kirim teks, lihat hasil terjemahan + suara + waktu tiap tahap.</p>
 
-  <div class="warn" id="peringatan" hidden></div>
-
-  <div class="card">
-    <h2>Status server</h2>
-    <div class="row">
-      <span id="badge-stt" class="badge no">memeriksa…</span>
-      <span id="info-server" class="sub" style="margin:0"></span>
-    </div>
-  </div>
-
-  <div class="card">
-    <h2>1. Rekam suara (WAV 16 kHz mono, sama seperti ESP32)</h2>
-    <div class="row">
-      <button id="btn-rekam" disabled>Tahan untuk bicara</button>
-      <span id="status"></span>
-    </div>
-    <p class="sub" style="margin:12px 0 0;font-size:13px">Paling lama 5 detik. Lepas tombol = langsung dikirim ke <code>/terjemah</code>.</p>
-  </div>
-
-  <div class="card">
-    <h2>2. Uji lewat teks (tanpa mikrofon)</h2>
-    <div class="row">
-      <input type="text" id="teks" placeholder="Contoh: Berapa harga satu porsi nasi goreng?">
-      <button class="ghost" id="btn-teks">Terjemahkan</button>
-    </div>
-  </div>
-
-  <div class="card">
-    <h2>Hasil</h2>
-    <div id="kosong" class="sub" style="margin:0">Belum ada hasil.</div>
-    <div id="hasil" class="hasil" hidden>
-      <dl style="margin:0">
-        <dt>Teks asli</dt><dd id="h-asli">—</dd>
-        <dt>Terjemahan</dt><dd id="h-terj">—</dd>
-      </dl>
-      <div class="angka">
-        <div>Arah<b id="h-arah">—</b></div>
-        <div>Pengenal suara<b id="h-stt">—</b></div>
-        <div>Terjemah<b id="h-llm">—</b></div>
-        <div>Suara<b id="h-tts">—</b></div>
-        <div>Total<b id="h-total">—</b></div>
+<header class="topbar">
+  <div class="wrap">
+    <div class="brand">
+      <div class="mark" aria-hidden="true">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+          <path d="M12 3v10m0 0a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v4a3 3 0 0 0 3 3zM5 11a7 7 0 0 0 14 0M12 18v3"/>
+        </svg>
       </div>
-      <audio id="pemutar" controls hidden></audio>
-      <details style="margin-top:16px"><summary class="sub" style="cursor:pointer">Balasan mentah</summary><pre id="mentah"></pre></details>
+      <div>
+        <h1>Alat Virtual</h1>
+        <p>Pengganti ESP32 — rekam dari mikrofon laptop, alur sama dengan alat</p>
+      </div>
+    </div>
+    <div class="tools">
+      <span class="chip" id="badgeStt"><span class="dot"></span><span id="badgeSttText">memeriksa…</span></span>
+      <a class="chip link" href="/monitor">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M4 19V9m5 10V5m5 14v-7m5 7V8"/>
+        </svg>
+        Dashboard
+      </a>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="wrap">
+    <div class="cols">
+
+      <div class="stack">
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title" style="margin:0">1 · Rekam suara</h2>
+            <span class="mono" style="font-size:12px;color:var(--muted)">WAV 16 kHz mono · maks 5 s</span>
+          </div>
+          <button id="btnRekam" class="btn" style="width:100%;padding:22px;font-size:17px;border-radius:var(--r)">
+            Tahan untuk bicara
+          </button>
+          <p class="hint" id="statusRekam">Tahan tombol, bicara, lalu lepas. Rekaman langsung dikirim ke <span class="mono">/terjemah</span>.</p>
+        </section>
+
+        <section class="card">
+          <h2 class="card-title">2 · Uji lewat teks</h2>
+          <form class="inline" id="formTeks">
+            <label class="label" for="inputTeks" style="position:absolute;left:-9999px">Kalimat uji</label>
+            <input class="field" type="text" id="inputTeks" placeholder="Contoh: Berapa harga satu porsi nasi goreng?">
+            <button class="btn" type="submit" id="btnTeks">Terjemahkan</button>
+          </form>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title" style="margin:0">Hasil</h2>
+            <span class="badge" id="arahBadge">—</span>
+          </div>
+          <div id="kosong" class="empty-row">Belum ada hasil. Rekam suara atau kirim teks di atas.</div>
+          <div id="hasil" hidden>
+            <div class="pair">
+              <p class="label">Masuk</p>
+              <p class="quote" id="hAsli">—</p>
+            </div>
+            <div class="pair">
+              <p class="label">Terjemahan · disuarakan</p>
+              <p class="quote out" id="hTerj">—</p>
+            </div>
+            <div class="audio-row">
+              <audio id="pemutar" controls preload="none"></audio>
+              <a id="unduh" class="mono" href="#" download style="font-size:12.5px">unduh</a>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="stack">
+        <section class="card">
+          <h2 class="card-title">Latensi</h2>
+          <div class="kpi hero" style="border:0;box-shadow:none;padding:0 0 var(--s-3)">
+            <p class="kpi-label">Total respons</p>
+            <div class="kpi-value" id="kpiTotal">0.00<small>detik</small></div>
+          </div>
+          <div class="kpi" style="box-shadow:none;border:0;padding:0;margin-bottom:var(--s-3)">
+            <p class="kpi-label">Pengenal suara</p>
+            <div class="kpi-value" id="kpiStt" style="font-size:19px">—</div>
+            <div class="meter"><i class="ok" id="barStt"></i></div>
+          </div>
+          <div class="kpi" style="box-shadow:none;border:0;padding:0;margin-bottom:var(--s-3)">
+            <p class="kpi-label">Terjemah AI</p>
+            <div class="kpi-value" id="kpiLlm" style="font-size:19px">—</div>
+            <div class="meter"><i id="barLlm"></i></div>
+          </div>
+          <div class="kpi" style="box-shadow:none;border:0;padding:0">
+            <p class="kpi-label">Suara (TTS)</p>
+            <div class="kpi-value" id="kpiTts" style="font-size:19px">—</div>
+            <div class="meter"><i id="barTts"></i></div>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2 class="card-title">Catatan</h2>
+          <p class="hint" style="margin:0">Mikrofon browser hanya aktif di <span class="mono">localhost</span> atau <span class="mono">https</span>. Kalau halaman dibuka lewat IP dari perangkat lain, tombol rekam akan ditolak browser — pakai uji teks.</p>
+        </section>
+      </div>
+
     </div>
   </div>
 </main>
 
+<footer>
+  <div class="wrap">
+    <span>Proyek IoT Semester Ganjil · TRPL Politani Samarinda</span>
+    <span class="mono">Kelompok 3 · Bhayu H253600447 · Haikal · Egi</span>
+  </div>
+</footer>
+
 <script>
-const $ = (id) => document.getElementById(id);
-let ctx = null, node = null, stream = null, potongan = [], laju = 16000, merekam = false, batas = null, sttSiap = false;
+(function () {
+  "use strict";
+  var ctx = null, node = null, stream = null, potongan = [], laju = 16000, merekam = false, batas = null;
 
-function status(t) { $('status').textContent = t; }
+  function el(id) { return document.getElementById(id); }
+  function setStatus(t) { el("statusRekam").innerHTML = t; }
+  function sec(n) { return (typeof n === "number" ? n : 0).toFixed(2) + "s"; }
 
-// --- status server -------------------------------------------------------
-async function cekSehat() {
-  try {
-    const d = await (await fetch('/sehat')).json();
-    sttSiap = !!d.pengenal_suara_lokal;
-    $('badge-stt').className = 'badge ' + (sttSiap ? 'ok' : 'no');
-    $('badge-stt').textContent = sttSiap ? 'pengenal suara aktif' : 'pengenal suara BELUM terpasang';
-    $('info-server').textContent = 'model: ' + (d.model_terjemah || '-');
-    if (sttSiap) { $('btn-rekam').disabled = false; }
-    else {
-      $('btn-rekam').disabled = true;
-      const p = $('peringatan');
-      p.hidden = false;
-      p.textContent = 'Pengenal suara (faster-whisper) belum terpasang di server ini, jadi rekaman tidak bisa diubah jadi teks. Uji lewat kotak teks di bawah tetap bisa dipakai penuh.';
+  async function cekSehat() {
+    try {
+      var d = await (await fetch("/sehat")).json();
+      var siap = !!d.pengenal_suara_lokal;
+      el("badgeStt").className = "chip " + (siap ? "live" : "off");
+      el("badgeSttText").textContent = siap ? "pengenal suara aktif" : "pengenal suara belum terpasang";
+      el("btnRekam").disabled = !siap;
+      if (!siap) setStatus("Pengenal suara belum terpasang di server, rekaman tidak bisa diubah jadi teks. Uji teks tetap bisa dipakai.");
+    } catch (e) {
+      el("badgeStt").className = "chip off";
+      el("badgeSttText").textContent = "server tidak terjangkau";
     }
-  } catch (e) {
-    $('badge-stt').className = 'badge no';
-    $('badge-stt').textContent = 'server tidak terjangkau';
   }
-}
 
-// --- rekam + encode WAV --------------------------------------------------
-async function mulaiRekam() {
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
-  } catch (e) { status('Izin mikrofon ditolak browser.'); return; }
-  ctx = new AudioContext({ sampleRate: 16000 });
-  laju = ctx.sampleRate;
-  const sumber = ctx.createMediaStreamSource(stream);
-  const bisu = ctx.createGain(); bisu.gain.value = 0;
-  node = ctx.createScriptProcessor(4096, 1, 1);
-  potongan = []; merekam = true;
-  node.onaudioprocess = (e) => { if (merekam) potongan.push(new Float32Array(e.inputBuffer.getChannelData(0))); };
-  sumber.connect(node); node.connect(bisu); bisu.connect(ctx.destination);
-  $('btn-rekam').classList.add('rec');
-  $('btn-rekam').textContent = 'Merekam… lepas untuk kirim';
-  status('0.0 s / 5.0 s');
-  const t0 = performance.now();
-  batas = setInterval(() => {
-    const s = (performance.now() - t0) / 1000;
-    status(s.toFixed(1) + ' s / 5.0 s');
-    if (s >= 5) hentiRekam();
-  }, 100);
-}
+  async function mulaiRekam() {
+    if (merekam) return;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+    } catch (e) { setStatus("Izin mikrofon ditolak browser."); return; }
+    ctx = new AudioContext({ sampleRate: 16000 });
+    laju = ctx.sampleRate;
+    var sumber = ctx.createMediaStreamSource(stream);
+    var bisu = ctx.createGain(); bisu.gain.value = 0;
+    node = ctx.createScriptProcessor(4096, 1, 1);
+    potongan = []; merekam = true;
+    node.onaudioprocess = function (e) { if (merekam) potongan.push(new Float32Array(e.inputBuffer.getChannelData(0))); };
+    sumber.connect(node); node.connect(bisu); bisu.connect(ctx.destination);
+    el("btnRekam").textContent = "Merekam… lepas untuk kirim";
+    var t0 = performance.now();
+    batas = setInterval(function () {
+      if (!merekam) return;
+      var s = (performance.now() - t0) / 1000;
+      setStatus(Math.min(s, 5).toFixed(1) + " s / 5.0 s");
+      if (s >= 5) hentiRekam();
+    }, 100);
+  }
 
-function hentiRekam() {
-  if (!merekam) return;
-  merekam = false;
-  clearInterval(batas);
-  $('btn-rekam').classList.remove('rec');
-  $('btn-rekam').textContent = 'Tahan untuk bicara';
-  if (node) { node.disconnect(); node.onaudioprocess = null; node = null; }
-  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
-  if (ctx) { ctx.close(); ctx = null; }
+  function hentiRekam() {
+    if (!merekam) return;
+    merekam = false;
+    clearInterval(batas); batas = null;
+    var bagian = potongan; potongan = [];
+    try { if (node) { node.onaudioprocess = null; node.disconnect(); node = null; } } catch (e) {}
+    try { if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; } } catch (e) {}
+    try { if (ctx) { ctx.close(); ctx = null; } } catch (e) {}
+    el("btnRekam").textContent = "Tahan untuk bicara";
 
-  const blob = keWav(potongan, laju);
-  potongan = [];
-  if (blob.size < 44 + laju) { status('Terlalu pendek (< 0,5 detik). Coba lagi.'); return; }
-  status('Mengirim ' + (blob.size / 1024).toFixed(0) + ' KB…');
-  kirimAudio(blob);
-}
+    var blob = keWav(bagian, laju);
+    if (blob.size < 44 + laju) { setStatus("Terlalu pendek (< 0,5 detik). Coba lagi."); return; }
+    setStatus("Mengirim " + (blob.size / 1024).toFixed(0) + " KB…");
+    kirimAudio(blob);
+  }
 
-function keWav(potongan, laju) {
-  let total = 0; potongan.forEach(p => total += p.length);
-  const dv = new DataView(new ArrayBuffer(44 + total * 2));
-  const tulis = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
-  tulis(0, 'RIFF'); dv.setUint32(4, 36 + total * 2, true); tulis(8, 'WAVE');
-  tulis(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
-  dv.setUint32(24, laju, true); dv.setUint32(28, laju * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
-  tulis(36, 'data'); dv.setUint32(40, total * 2, true);
-  let o = 44;
-  potongan.forEach(p => {
-    for (let i = 0; i < p.length; i++) {
-      const s = Math.max(-1, Math.min(1, p[i]));
-      dv.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7fff, true); o += 2;
+  function keWav(bagian, laju) {
+    var total = 0;
+    bagian.forEach(function (p) { total += p.length; });
+    var dv = new DataView(new ArrayBuffer(44 + total * 2));
+    function tulis(o, s) { for (var i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); }
+    tulis(0, "RIFF"); dv.setUint32(4, 36 + total * 2, true); tulis(8, "WAVE");
+    tulis(12, "fmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+    dv.setUint32(24, laju, true); dv.setUint32(28, laju * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+    tulis(36, "data"); dv.setUint32(40, total * 2, true);
+    var o = 44;
+    bagian.forEach(function (p) {
+      for (var i = 0; i < p.length; i++) {
+        var s = Math.max(-1, Math.min(1, p[i]));
+        dv.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7fff, true); o += 2;
+      }
+    });
+    return new Blob([dv.buffer], { type: "audio/wav" });
+  }
+
+  async function kirimAudio(blob) {
+    try {
+      var r = await fetch("/terjemah", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: blob });
+      var d = await r.json();
+      if (!r.ok) { setStatus("Server menolak (" + r.status + "): " + (d.detail || "")); return; }
+      tampilkan(d); setStatus("Selesai.");
+    } catch (e) { setStatus("Gagal mengirim: " + e.message); }
+  }
+
+  async function kirimTeks(e) {
+    e.preventDefault();
+    var input = el("inputTeks"), btn = el("btnTeks");
+    var val = input.value.trim();
+    if (!val) { input.focus(); return; }
+    btn.disabled = true; btn.textContent = "Memproses…";
+    try {
+      var r = await fetch("/terjemah?teks=" + encodeURIComponent(val), { method: "POST" });
+      var d = await r.json();
+      if (!r.ok) { el("kosong").hidden = false; el("kosong").textContent = "Server menolak (" + r.status + "): " + (d.detail || ""); return; }
+      tampilkan(d); input.value = "";
+    } catch (err) {
+      el("kosong").hidden = false; el("kosong").textContent = "Gagal: " + err.message;
+    } finally { btn.disabled = false; btn.textContent = "Terjemahkan"; }
+  }
+
+  function tampilkan(d) {
+    el("kosong").hidden = true;
+    el("hasil").hidden = false;
+    el("arahBadge").textContent = (d.arah || "—").toUpperCase().replace("-", " → ");
+    el("hAsli").textContent = d.asli || "—";
+    el("hTerj").textContent = d.terjemahan || "—";
+    var w = d.waktu || {};
+    var stt = w.stt || 0, llm = w.terjemah || 0, tts = w.suara || 0;
+    var tot = d.total || (stt + llm + tts) || 1;
+    el("kpiTotal").innerHTML = (d.total || 0).toFixed(2) + "<small>detik</small>";
+    el("kpiStt").textContent = w.stt === undefined ? "—" : sec(stt);
+    el("kpiLlm").textContent = sec(llm);
+    el("kpiTts").textContent = sec(tts);
+    el("barStt").style.width = Math.min(100, (stt / tot) * 100) + "%";
+    el("barLlm").style.width = Math.min(100, (llm / tot) * 100) + "%";
+    el("barTts").style.width = Math.min(100, (tts / tot) * 100) + "%";
+    if (d.audio_url_mp3) {
+      el("pemutar").src = d.audio_url_mp3;
+      el("unduh").href = d.audio_url_mp3;
+      el("pemutar").play().catch(function () {});
     }
-  });
-  return new Blob([dv.buffer], { type: 'audio/wav' });
-}
+  }
 
-// --- kirim ---------------------------------------------------------------
-async function kirimAudio(blob) {
-  try {
-    const r = await fetch('/terjemah', { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: blob });
-    const d = await r.json();
-    if (!r.ok) { status('Server menolak (' + r.status + '): ' + (d.detail || '')); return; }
-    tampilkan(d);
-  } catch (e) { status('Gagal mengirim: ' + e.message); }
-}
+  el("btnRekam").addEventListener("pointerdown", function (e) { e.preventDefault(); mulaiRekam(); });
+  window.addEventListener("pointerup", function () { if (merekam) hentiRekam(); });
+  window.addEventListener("pointercancel", function () { if (merekam) hentiRekam(); });
+  window.addEventListener("blur", function () { if (merekam) hentiRekam(); });
+  window.addEventListener("keyup", function (e) { if (e.code === "Space" && merekam) hentiRekam(); });
+  el("btnRekam").addEventListener("keydown", function (e) { if (e.code === "Space" && !e.repeat) { e.preventDefault(); mulaiRekam(); } });
+  el("formTeks").addEventListener("submit", kirimTeks);
 
-async function kirimTeks() {
-  const t = $('teks').value.trim();
-  if (!t) { $('teks').focus(); return; }
-  $('btn-teks').disabled = true;
-  try {
-    const r = await fetch('/terjemah?teks=' + encodeURIComponent(t), { method: 'POST' });
-    const d = await r.json();
-    if (!r.ok) { $('kosong').hidden = false; $('kosong').textContent = 'Server menolak (' + r.status + '): ' + (d.detail || ''); return; }
-    tampilkan(d);
-  } catch (e) { $('kosong').hidden = false; $('kosong').textContent = 'Gagal: ' + e.message; }
-  finally { $('btn-teks').disabled = false; }
-}
-
-function tampilkan(d) {
-  $('kosong').hidden = true;
-  $('hasil').hidden = false;
-  status('Selesai.');
-  $('h-asli').textContent = d.asli || '—';
-  $('h-terj').textContent = d.terjemahan || '—';
-  $('h-arah').textContent = d.arah || '—';
-  const w = d.waktu || {};
-  const f = (v) => (v === undefined ? '—' : v.toFixed(2) + ' s');
-  $('h-stt').textContent = f(w.stt);
-  $('h-llm').textContent = f(w.terjemah);
-  $('h-tts').textContent = f(w.suara);
-  $('h-total').textContent = f(d.total);
-  const pemutar = $('pemutar');
-  if (d.audio_url_mp3) { pemutar.src = d.audio_url_mp3; pemutar.hidden = false; pemutar.play().catch(() => {}); }
-  $('mentah').textContent = JSON.stringify({ ...d, audio_b64: '(dipotong)' }, null, 2);
-}
-
-// --- pasang --------------------------------------------------------------
-$('btn-rekam').addEventListener('pointerdown', (e) => { e.preventDefault(); mulaiRekam(); });
-$('btn-rekam').addEventListener('pointerup', (e) => { e.preventDefault(); hentiRekam(); });
-$('btn-rekam').addEventListener('pointerleave', () => hentiRekam());
-$('btn-rekam').addEventListener('keydown', (e) => { if (e.code === 'Space' && !e.repeat) mulaiRekam(); });
-$('btn-rekam').addEventListener('keyup', (e) => { if (e.code === 'Space') hentiRekam(); });
-$('btn-teks').addEventListener('click', kirimTeks);
-$('teks').addEventListener('keydown', (e) => { if (e.key === 'Enter') kirimTeks(); });
-cekSehat();
+  cekSehat();
+})();
 </script>
 </body>
 </html>
