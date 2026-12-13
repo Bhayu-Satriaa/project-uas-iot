@@ -74,7 +74,7 @@ SUARA = {
     "en": os.getenv("SUARA_EN", "en-US-AriaNeural"),
 }
 BAHASA = {"id": "Indonesian", "en": "English"}
-MODEL_STT = os.getenv("MODEL_STT", "small")   # ukuran model faster-whisper
+MODEL_STT = os.getenv("MODEL_STT", "base")    # base 2,3 s vs small 5-50 s pada audio buruk
 
 # Lokasi berkas
 DIR_SERVER = pathlib.Path(__file__).resolve().parent

@@ -227,13 +227,21 @@ def stt_lokal(berkas_audio, bahasa=None):
         model = _muat_stt()
     except ImportError:
         raise RuntimeError("pengenal suara belum terpasang (faster-whisper tidak ada)")
-    if not _kunci_stt.acquire(timeout=90):
+    if not _kunci_stt.acquire(timeout=45):
         raise RuntimeError("server masih memproses rekaman lain, coba lagi sebentar")
     siap = _normalisasi(berkas_audio)
     try:
-        segmen, info = model.transcribe(siap, language=bahasa, beam_size=1,
-                                       without_timestamps=True, condition_on_previous_text=False)
-        teks = " ".join(s.text.strip() for s in segmen).strip()
+        # Batas waktu keras: audio yang tidak wajar bisa membuat whisper
+        # mengulang puluhan detik. Lebih baik gagal cepat daripada alat menunggu.
+        import concurrent.futures as _cf
+
+        def _jalankan():
+            seg, info_ = model.transcribe(siap, language=bahasa, beam_size=1,
+                                          without_timestamps=True, condition_on_previous_text=False)
+            return " ".join(s.text.strip() for s in seg).strip(), info_
+
+        with _cf.ThreadPoolExecutor(max_workers=1) as ex:
+            teks, info = ex.submit(_jalankan).result(timeout=25)
     finally:
         try:
             _kunci_stt.release()
