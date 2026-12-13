@@ -21,6 +21,7 @@
 #include <WiFiMulti.h>
 #include <HTTPClient.h>
 #include <WiFiUdp.h>
+#include <WiFiClientSecure.h>
 #include <ArduinoJson.h>
 #include <driver/i2s.h>
 #include <Wire.h>
@@ -33,7 +34,7 @@ WiFiMulti wifiMulti;
 // Server penerjemah (laptop pemilik server). Bisa ditimpa saat build:
 //   pio run -t upload --project-option "build_flags=-DSERVER_URL=\"http://192.168.1.10:8001\""
 #ifndef SERVER_URL
-#define SERVER_URL "http://192.168.1.6:8001"   // cek IP laptop: `ip -4 addr` di Mint
+#define SERVER_URL "https://discharge-save-beast-banana.trycloudflare.com"   // cek IP laptop: `ip -4 addr` di Mint
 #endif
 const char *SERVER = SERVER_URL;
 // Di simulator Wokwi, laptop bisa dijangkau lewat host.wokwi.internal:
@@ -142,6 +143,20 @@ void tulisHeaderWav(uint8_t *b, size_t panjangData) {
   t32(16, 16); t16(20, 1); t16(22, 1); t32(24, LAJU_SAMPEL);
   t32(28, lajuByte); t16(32, 2); t16(34, 16);
   memcpy(b + 36, "data", 4); t32(40, panjangData);
+}
+
+// ------------------------------ HTTP/HTTPS ------------------------------
+// Server bisa diakses lewat tunnel https (trycloudflare) supaya alat tidak
+// tergantung pada IP LAN yang berubah-ubah. TLS memakai setInsecure karena
+// sertifikat trycloudflare tidak bisa dipin di firmware demo.
+static WiFiClientSecure *tls = nullptr;
+
+bool mulaiHttp(HTTPClient &http, const String &url) {
+  if (url.startsWith("https")) {
+    if (!tls) { tls = new WiFiClientSecure(); tls->setInsecure(); }
+    return http.begin(*tls, url);
+  }
+  return http.begin(url);
 }
 
 // ------------------------------ REKAM ------------------------------
@@ -254,7 +269,7 @@ void putarDariServer(const String &url) {
   http.setTimeout(60000);
   int kode = 0;
   for (int coba = 0; coba < 2; coba++) {          // GET suara sesekali gagal -11
-    http.begin(url);
+    mulaiHttp(http, url);
     kode = http.GET();
     if (kode == 200) break;
     Serial.printf("coba %d gagal ambil suara: %d\n", coba + 1, kode);
@@ -287,7 +302,7 @@ void putarDariServer(const String &url) {
 bool kirimDanPutar(size_t panjangData) {
   tulisHeaderWav(wav, panjangData);
   HTTPClient http;
-  http.begin(alamatServer + "/terjemah");
+  mulaiHttp(http, alamatServer + "/terjemah");
   http.setTimeout(60000);  // 60 detik: STT lokal + terjemah bisa 8-20 detik
   http.addHeader("Content-Type", "audio/wav");
   int kode = http.POST(wav, panjangData + 44);
@@ -365,7 +380,9 @@ void setup() {
     // Di simulator Wokwi laptop hanya bisa dijangkau lewat host.wokwi.internal
     alamatServer = (WiFi.SSID() == "Wokwi-GUEST") ? String(SERVER_SIM) : String(SERVER);
     // 1) Cari server lewat siaran UDP (paling tahan ganti jaringan).
-    {
+    if (String(SERVER).startsWith("https")) {
+      Serial.println("memakai tunnel https, penemuan UDP dilewati");
+    } else {
       WiFiUDP udp;
       udp.begin(4210);
       IPAddress tujuan(255, 255, 255, 255);
