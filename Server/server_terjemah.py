@@ -28,6 +28,41 @@ from konfigurasi import (BERKAS_RIWAYAT, DIR_SERVER, DIR_SUARA, GATEWAY_URL,
 app = FastAPI(title="Server Penerjemah - satu tombol", version="2.0")
 
 
+def _penemu_udp():
+    """Jawab siaran penemuan dari alat supaya IP laptop tidak perlu di-hardcode.
+
+    Alat menyiarkan "TERJEMAH?" ke UDP 4321; balasan apa pun membuat alat tahu
+    IP kita dari alamat pengirim paket. Ini menyelesaikan masalah IP laptop yang
+    berubah setiap kali ganti jaringan tanpa perlu flash ulang.
+    """
+    import socket
+    import threading
+
+    def loop():
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind(("0.0.0.0", 4321))
+        except OSError:
+            return
+        while True:
+            try:
+                data, addr = s.recvfrom(64)
+                if data.strip().upper().startswith(b"TERJEMAH"):
+                    s.sendto(b"TERJEMAH_OK:%d" % 8001, addr)
+            except Exception:
+                continue
+
+    threading.Thread(target=loop, daemon=True).start()
+
+
+@app.on_event("startup")
+def _mulai_penemu():
+    if not getattr(app.state, "penemu_aktif", False):
+        _penemu_udp()
+        app.state.penemu_aktif = True
+
+
 @app.on_event("startup")
 def _siapkan_model():
     """Muat model STT di awal supaya permintaan pertama dari alat tidak lambat."""

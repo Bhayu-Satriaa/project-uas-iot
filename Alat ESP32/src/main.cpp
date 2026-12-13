@@ -20,6 +20,7 @@
 #include <WiFi.h>
 #include <WiFiMulti.h>
 #include <HTTPClient.h>
+#include <WiFiUdp.h>
 #include <ArduinoJson.h>
 #include <driver/i2s.h>
 #include <Wire.h>
@@ -32,7 +33,7 @@ WiFiMulti wifiMulti;
 // Server penerjemah (laptop pemilik server). Bisa ditimpa saat build:
 //   pio run -t upload --project-option "build_flags=-DSERVER_URL=\"http://192.168.1.10:8001\""
 #ifndef SERVER_URL
-#define SERVER_URL "http://192.168.200.12:8001"   // cek IP laptop: `ip -4 addr` di Mint
+#define SERVER_URL "http://192.168.1.6:8001"   // cek IP laptop: `ip -4 addr` di Mint
 #endif
 const char *SERVER = SERVER_URL;
 // Di simulator Wokwi, laptop bisa dijangkau lewat host.wokwi.internal:
@@ -44,6 +45,11 @@ static String alamatServer = SERVER;               // dipilih otomatis saat WiFi
 #define PAKAI_LCD  0            // 0 = tanpa LCD (Headless Voice Mode)
 
 const int      LAJU_SAMPEL = 16000;             // Hz
+// Satu klik = rekam otomatis: mulai saat ada suara, berhenti saat hening.
+const int32_t  AMBANG_BICARA   = 700;           // amplitudo dianggap bicara
+const int32_t  AMBANG_DIAM     = 350;           // di bawah ini dianggap hening
+const uint32_t DIAM_MS         = 700;           // hening selama ini = selesai
+const uint32_t TUNGGU_BICARA_MS = 5000;         // batas menunggu suara pertama
 const uint32_t MAKS_DETIK  = 3;                 // batas durasi rekaman (3 detik)
 const size_t   MAKS_SAMPEL = (size_t)LAJU_SAMPEL * MAKS_DETIK;
 const size_t   UKURAN_WAV  = MAKS_SAMPEL * 2 + 44;
@@ -97,7 +103,7 @@ void siapkanMic() {
       .mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_RX),
       .sample_rate = (uint32_t)LAJU_SAMPEL,
       .bits_per_sample = I2S_BITS_PER_SAMPLE_32BIT,     // INMP441 mengirim 32 bit
-      .channel_format = I2S_CHANNEL_FMT_ONLY_LEFT,
+      .channel_format = I2S_CHANNEL_FMT_RIGHT_LEFT,     // baca 2 kanal: aman walau pin L/R mic tidak ke GND
       .communication_format = I2S_COMM_FORMAT_STAND_I2S,
       .intr_alloc_flags = ESP_INTR_FLAG_LEVEL1,
       .dma_buf_count = 8, .dma_buf_len = 256, .use_apll = false,
@@ -144,15 +150,100 @@ size_t rekam() {
   int16_t *sampel = (int16_t *)(wav + 44);
   size_t terkumpul = 0;
   int32_t buf32[256];
+  int32_t puncak = 0;
+  size_t geser = 0;
+  bool sudahPilih = false;
+  int32_t totalKiri = 0, totalKanan = 0;
+  int32_t mentahPuncak = 0;
+  int64_t jumlah = 0;
 
-  while (digitalRead(PIN_TOMBOL) == LOW && terkumpul < MAKS_SAMPEL) {
+  bool mulai = false;
+  uint32_t tMulai = millis(), tBicara = 0;
+
+  while (terkumpul < MAKS_SAMPEL) {
     size_t dibaca = 0;
     if (i2s_read(PORT_I2S, buf32, sizeof(buf32), &dibaca, pdMS_TO_TICKS(200)) != ESP_OK) break;
-    size_t n = dibaca / sizeof(int32_t);
-    for (size_t i = 0; i < n && terkumpul < MAKS_SAMPEL; i++)
-      sampel[terkumpul++] = (int16_t)(buf32[i] >> 14);        // 32 bit -> 16 bit
+    size_t bingkai = dibaca / (2 * sizeof(int32_t));       // 2 kanal (kiri, kanan)
+    if (!bingkai) continue;
+
+    // Pilih kanal per buffer (yang lebih kuat) dan catat total keduanya,
+    // supaya ketahuan kanal mana yang benar-benar berisi data mic.
+    int32_t puncakKiri = 0, puncakKanan = 0;
+    for (size_t i = 0; i < bingkai; i++) {
+      int32_t l = buf32[2 * i], r = buf32[2 * i + 1];
+      int32_t al = l < 0 ? -l : l, ar = r < 0 ? -r : r;
+      if (al > puncakKiri) puncakKiri = al;
+      if (ar > puncakKanan) puncakKanan = ar;
+    }
+    if (puncakKiri > totalKiri) totalKiri = puncakKiri;
+    if (puncakKanan > totalKanan) totalKanan = puncakKanan;
+    if (puncakKiri > 500 || puncakKanan > 500)
+      geser = (puncakKanan > puncakKiri) ? 1 : 0;
+
+    int32_t kuat = (puncakKiri > puncakKanan ? puncakKiri : puncakKanan) >> 17;
+    uint32_t sekarang = millis();
+    if (!mulai) {
+      if (kuat > AMBANG_BICARA) {                 // suara pertama terdeteksi
+        mulai = true;
+        tBicara = sekarang;
+        Serial.println("bicara terdeteksi, merekam...");
+      } else if (sekarang - tMulai > TUNGGU_BICARA_MS) {
+        Serial.println("tidak ada suara dalam 5 detik");
+        break;
+      } else {
+        continue;                                 // jangan simpan keheningan awal
+      }
+    }
+
+    for (size_t i = 0; i < bingkai && terkumpul < MAKS_SAMPEL; i++) {
+      // INMP441: data 24 bit di 24 bit teratas word 32 bit. Setiap rekaman
+      // Data mentah terukur 0x6C14A000 saat bicara normal -> >>16 memberi
+      // puncak ~27.700 (0,84 skala penuh): 4x lebih kuat dari >>18 dan belum clip.
+      int32_t mentah = buf32[2 * i + geser];
+      // >>16 terbukti clip (puncak 1,0) saat mulut 2 cm; >>17 memberi ruang
+      // kepala, sisanya diangkat oleh normalisasi volume di server.
+      int16_t s = (int16_t)(mentah >> 17);
+      sampel[terkumpul++] = s;
+      jumlah += s;
+      int32_t a = s < 0 ? -s : s;
+      if (a > puncak) { puncak = a; mentahPuncak = mentah; }
+    }
+    if (kuat > AMBANG_DIAM) tBicara = sekarang;
+    else if (sekarang - tBicara > DIAM_MS && terkumpul > (size_t)(LAJU_SAMPEL / 2)) {
+      Serial.println("hening terdeteksi, rekaman selesai");
+      break;
+    }
   }
-  Serial.printf("rekam: %.1f detik\n", (float)terkumpul / LAJU_SAMPEL);
+  // Buang DC offset (INMP441 menyisakan rata-rata bukan nol ~-385). STT lebih
+  // akurat bila gelombang benar-benar di sekitar nol.
+  if (terkumpul) {
+    int16_t rata = (int16_t)(jumlah / (int32_t)terkumpul);
+    for (size_t i = 0; i < terkumpul; i++) {
+      int32_t v = (int32_t)sampel[i] - rata;
+      sampel[i] = (int16_t)(v > 32767 ? 32767 : (v < -32768 ? -32768 : v));
+    }
+    Serial.printf("DC offset dibuang: %d\n", (int)rata);
+  }
+
+  // High-pass 150 Hz: rekaman alat terukur 58,6% energi di bawah 300 Hz
+  // (dengung ruangan/kipas/musik bass) sehingga STT hanya mendengar derau.
+  if (terkumpul) {
+    const float alpha = 0.944f;                  // ~150 Hz pada 16 kHz
+    float ylalu = 0, xlalu = sampel[0];
+    for (size_t i = 1; i < terkumpul; i++) {
+      float x = sampel[i];
+      float y = alpha * (ylalu + x - xlalu);
+      xlalu = x;
+      ylalu = y;
+      int32_t v = (int32_t)y;
+      sampel[i] = (int16_t)(v > 32767 ? 32767 : (v < -32768 ? -32768 : v));
+    }
+  }
+  Serial.printf("rekam: %.1f detik, puncak %d | kiri %d / kanan %d | mentah puncak %08X\n",
+                (float)terkumpul / LAJU_SAMPEL, (int)puncak,
+                (int)(totalKiri >> 18), (int)(totalKanan >> 18), (unsigned)mentahPuncak);
+  if (puncak == 0)
+    Serial.println("PERINGATAN: mic tidak mengirim data (semua 0). Cek VDD 3V3, L/R ke GND, SCK32/WS33/SD34.");
   return terkumpul * 2;
 }
 
@@ -160,11 +251,20 @@ size_t rekam() {
 void putarDariServer(const String &url) {
   siapkanAmp();
   HTTPClient http;
-  http.begin(url);
-  http.setTimeout(20000);
-  int kode = http.GET();
+  http.setTimeout(60000);
+  int kode = 0;
+  for (int coba = 0; coba < 2; coba++) {          // GET suara sesekali gagal -11
+    http.begin(url);
+    kode = http.GET();
+    if (kode == 200) break;
+    Serial.printf("coba %d gagal ambil suara: %d\n", coba + 1, kode);
+    http.end();
+    delay(300);
+  }
   if (kode != 200) {
-    Serial.printf("gagal ambil suara: %d\n", kode); http.end(); return;
+    Serial.printf("gagal ambil suara: %d\n", kode);
+    http.end();
+    return;
   }
   WiFiClient *aliran = http.getStreamPtr();
   uint8_t header[44];
@@ -188,7 +288,7 @@ bool kirimDanPutar(size_t panjangData) {
   tulisHeaderWav(wav, panjangData);
   HTTPClient http;
   http.begin(alamatServer + "/terjemah");
-  http.setTimeout(30000);  // 30 detik timeout
+  http.setTimeout(60000);  // 60 detik: STT lokal + terjemah bisa 8-20 detik
   http.addHeader("Content-Type", "audio/wav");
   int kode = http.POST(wav, panjangData + 44);
   if (kode != 200) {
@@ -264,7 +364,47 @@ void setup() {
     Serial.printf("WiFi Tersambung! SSID: %s | IP: %s\n", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
     // Di simulator Wokwi laptop hanya bisa dijangkau lewat host.wokwi.internal
     alamatServer = (WiFi.SSID() == "Wokwi-GUEST") ? String(SERVER_SIM) : String(SERVER);
-    Serial.printf("Server: %s\n", alamatServer.c_str());
+    // 1) Cari server lewat siaran UDP (paling tahan ganti jaringan).
+    {
+      WiFiUDP udp;
+      udp.begin(4210);
+      IPAddress tujuan(255, 255, 255, 255);
+      uint32_t tCari = millis();
+      bool ketemu = false;
+      while (!ketemu && millis() - tCari < 6000) {
+        udp.beginPacket(tujuan, 4321);
+        udp.write((const uint8_t *)"TERJEMAH?", 9);
+        udp.endPacket();
+        delay(300);
+        int ukuran = udp.parsePacket();
+        if (ukuran > 0) {
+          IPAddress ip = udp.remoteIP();
+          char buf[32];
+          snprintf(buf, sizeof(buf), "http://%u.%u.%u.%u:8001",
+                   ip[0], ip[1], ip[2], ip[3]);
+          alamatServer = String(buf);
+          ketemu = true;
+          Serial.printf("server ditemukan via UDP: %s\n", buf);
+          while (udp.available()) udp.read();
+        }
+      }
+      udp.stop();
+      if (!ketemu) Serial.println("UDP tidak menemukan server, coba daftar alamat");
+    }
+
+    // 2) Cadangan: coba beberapa alamat yang pernah dipakai.
+    const char *kandidat[] = {alamatServer.c_str(), "http://192.168.107.26:8001",
+                              "http://192.168.1.6:8001", "http://192.168.200.12:8001"};
+    for (size_t i = 0; i < sizeof(kandidat) / sizeof(kandidat[0]); i++) {
+      HTTPClient cek;
+      cek.setTimeout(1500);
+      if (!cek.begin(String(kandidat[i]) + "/sehat")) continue;
+      int kode = cek.GET();
+      cek.end();
+      Serial.printf("cek server %s -> %d\n", kandidat[i], kode);
+      if (kode == 200) { alamatServer = kandidat[i]; break; }
+    }
+    Serial.printf("Server dipakai: %s\n", alamatServer.c_str());
     // Indikasi LED berkedip 2x: Sistem Siap
     kedipLed(2, 200, 100);
     tampil("WiFi tersambung", "Tahan tombol");
@@ -276,31 +416,47 @@ void setup() {
   }
 }
 
+// Satu klik: rekam berjalan sendiri sampai pengguna berhenti bicara,
+// lalu langsung diproses dan dijawab lewat speaker. Tidak perlu klik kedua.
+void satuKaliBicara() {
+  setLed(true);                                 // LED menyala selama merekam
+  tampil("Mendengarkan...", "bicara sekarang");
+  size_t panjang = rekam();
+  setLed(false);
+
+  if (panjang < LAJU_SAMPEL / 2) {              // kurang dari 0,5 detik
+    tampil("Tidak ada suara", "klik lagi");
+    delay(700);
+    tampil("Siap", "Klik untuk bicara");
+    return;
+  }
+
+  tampil("Memproses...", "mohon tunggu");
+  kedipLed(3, 80, 60);
+
+  if (!kirimDanPutar(panjang)) {
+    tampil("Gagal", "cek laptop/WiFi");
+    kedipLed(4, 100, 100);
+    delay(1200);
+  }
+  tampil("Selesai", "Klik untuk bicara");
+}
+
 void loop() {
   // Jaga koneksi WiFi tetap terhubung secara otomatis di background
   wifiMulti.run();
 
-  if (digitalRead(PIN_TOMBOL) == LOW) {
-    setLed(true);                              // LED menyala stabil saat merekam
-    tampil("Merekam...", "lepas utk kirim");
-    size_t panjang = rekam();
-    setLed(false);
+  static bool tombolSebelumnya = HIGH;
+  bool tombolSekarang = digitalRead(PIN_TOMBOL);
 
-    if (panjang < LAJU_SAMPEL) {                   // kurang dari 1 detik
-      tampil("Terlalu pendek", "coba lagi");
-      delay(600); tampil("Siap", "Tahan tombol");
-      return;
+  // Deteksi tepi turun (klik), bukan tahan tombol
+  if (tombolSebelumnya == HIGH && tombolSekarang == LOW) {
+    delay(40);                                  // redam pantulan kontak
+    if (digitalRead(PIN_TOMBOL) == LOW) {
+      satuKaliBicara();
+      while (digitalRead(PIN_TOMBOL) == LOW) delay(20);   // tunggu tombol dilepas
     }
-    tampil("Memproses...", "mohon tunggu");
-    // Kedip cepat menandakan sedang proses kirim dan terjemah di server
-    kedipLed(3, 80, 60);
-
-    if (!kirimDanPutar(panjang)) {
-      tampil("Gagal", "cek laptop/WiFi");
-      kedipLed(4, 100, 100);
-      delay(1200);
-    }
-    tampil("Selesai", "Tahan tombol");
   }
+  tombolSebelumnya = digitalRead(PIN_TOMBOL);
   delay(20);
 }
