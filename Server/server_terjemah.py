@@ -90,8 +90,16 @@ def statis(nama: str):
 def riwayat(batas: int = 20):
     if not BERKAS_RIWAYAT.exists():
         return {"jumlah": 0, "data": []}
-    baris = BERKAS_RIWAYAT.read_text(encoding="utf-8").strip().splitlines()
-    data = [json.loads(b) for b in baris[-batas:]]
+    # split("\n"), bukan splitlines(): splitlines() juga memecah pada U+2028/U+2029
+    # yang sah berada di dalam string JSON, sehingga satu baris valid terlihat rusak
+    # dan endpoint ini balas 500 (dashboard lalu tampak "server tidak menjawab").
+    baris = [b for b in BERKAS_RIWAYAT.read_text(encoding="utf-8").split("\n") if b.strip()]
+    data = []
+    for b in baris[-batas:]:
+        try:
+            data.append(json.loads(b))
+        except json.JSONDecodeError:
+            continue
     return {"jumlah": len(data), "data": data}
 
 
