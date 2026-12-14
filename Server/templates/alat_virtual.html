@@ -245,9 +245,12 @@
     el("barStt").style.width = Math.min(100, (stt / tot) * 100) + "%";
     el("barLlm").style.width = Math.min(100, (llm / tot) * 100) + "%";
     el("barTts").style.width = Math.min(100, (tts / tot) * 100) + "%";
-    if (d.audio_url_mp3) {
-      el("pemutar").src = d.audio_url_mp3;
-      el("unduh").href = d.audio_url_mp3;
+    // audio_url bisa .wav (Gemini TTS) atau .mp3 (Google TTS);
+    // audio_url_mp3 hanya ada pada versi server lama.
+    var suara = d.audio_url || d.audio_url_mp3;
+    if (suara) {
+      el("pemutar").src = suara;
+      el("unduh").href = suara;
       el("pemutar").play().catch(function () {});
     }
   }
