@@ -16,7 +16,8 @@ import uuid
 import requests
 
 from konfigurasi import (BAHASA, BERKAS_RIWAYAT, DIR_SUARA, GATEWAY_KEY,
-                         GATEWAY_URL, MODEL_CADANGAN, MODEL_STT, MODEL_TERJEMAH, SUARA)
+                         GATEWAY_URL, MODEL_CADANGAN, MODEL_STT, MODEL_TTS_GEMINI,
+                         MODEL_TERJEMAH, SUARA, SUARA_GEMINI, TTS_GEMINI)
 
 HEAD = {"Authorization": f"Bearer {GATEWAY_KEY}", "Content-Type": "application/json"}
 
@@ -207,6 +208,23 @@ def buat_suara(teks, bahasa="en", percobaan=2):
     diblokir total, jadi jalur kedua ini yang membuat TTS tetap hidup.
     """
     teks = _rapikan_ucapan(teks, bahasa)
+
+    # 1) Gemini TTS: suara paling natural (terukur 2,9-3,5 s). Kuotanya terbatas,
+    #    jadi kegagalan apa pun langsung jatuh ke jalur berikutnya.
+    if TTS_GEMINI:
+        try:
+            r = requests.post(f"{GATEWAY_URL}/v1/audio/speech", headers=HEAD,
+                              json={"model": MODEL_TTS_GEMINI, "input": teks,
+                                    "voice": SUARA_GEMINI, "response_format": "wav"},
+                              timeout=45)
+            if r.status_code == 200 and r.content[:4] == b"RIFF":
+                return r.content
+            if r.status_code == 200 and r.content:
+                return r.content
+        except requests.RequestException:
+            pass
+
+    # 2) Edge-TTS lewat gateway (diblokir Microsoft sejak Des 2026, tetap dicoba)
     data = {"model": f"edge-tts/{SUARA[bahasa]}", "input": teks, "response_format": "mp3"}
     for i in range(percobaan):
         try:
@@ -364,7 +382,7 @@ def ke_wav(mp3_bytes, laju=16000):
     except ImportError:
         return None
     buf = io.BytesIO()
-    masuk = av.open(io.BytesIO(mp3_bytes), format="mp3")
+    masuk = av.open(io.BytesIO(mp3_bytes))   # auto-deteksi: mp3 atau wav
     keluar = av.open(buf, mode="w", format="wav")
     aliran = keluar.add_stream("pcm_s16le", rate=laju, layout="mono")
     resampler = av.audio.resampler.AudioResampler(format="s16", layout="mono", rate=laju)
@@ -415,14 +433,15 @@ def proses(arah=None, teks=None, berkas_audio=None, simpan_riwayat=True):
     audio, waktu["suara"] = _ukur(buat_suara, terjemahan, tujuan)
 
     DIR_SUARA.mkdir(parents=True, exist_ok=True)
-    nama = f"{uuid.uuid4().hex[:8]}.mp3"
+    ekst = "wav" if audio[:4] == b"RIFF" else "mp3"   # Gemini mengembalikan WAV
+    nama = f"{uuid.uuid4().hex[:8]}.{ekst}"
     (DIR_SUARA / nama).write_bytes(audio)
 
-    # Versi WAV untuk ESP32 (agar alat tidak perlu decoder MP3)
+    # Versi WAV 16 kHz mono untuk ESP32 (alat tidak punya decoder MP3)
     wav = ke_wav(audio)
     nama_wav = None
     if wav:
-        nama_wav = nama.replace(".mp3", ".wav")
+        nama_wav = nama.rsplit(".", 1)[0] + ".wav"
         (DIR_SUARA / nama_wav).write_bytes(wav)
 
     # Nama tetap supaya alat bisa memutar hasil terakhir tanpa perlu membaca
@@ -431,14 +450,14 @@ def proses(arah=None, teks=None, berkas_audio=None, simpan_riwayat=True):
         import shutil
         if nama_wav:
             shutil.copyfile(DIR_SUARA / nama_wav, DIR_SUARA / "terakhir.wav")
-        shutil.copyfile(DIR_SUARA / nama, DIR_SUARA / "terakhir.mp3")
+        shutil.copyfile(DIR_SUARA / nama, DIR_SUARA / f"terakhir.{ekst}")
     except OSError:
         pass
 
     hasil.update({
         # alat memakai audio_url; bila WAV tersedia, pakai itu
         "audio_url": f"/suara/{nama_wav or nama}",
-        "audio_url_mp3": f"/suara/{nama}",
+        "audio_url_sumber": f"/suara/{nama}",
         "format_untuk_alat": "wav" if nama_wav else "mp3",
         "ukuran_audio": len(audio),
         "waktu": waktu,

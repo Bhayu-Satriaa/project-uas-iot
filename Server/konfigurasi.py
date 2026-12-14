@@ -74,6 +74,11 @@ SUARA = {
     "en": os.getenv("SUARA_EN", "en-US-AriaNeural"),
 }
 BAHASA = {"id": "Indonesian", "en": "English"}
+# TTS Gemini (kualitas jauh lebih natural, 2,9-3,5 s). Kuota gratis terbatas,
+# jadi selalu ada cadangan Google Translate TTS di belakangnya.
+TTS_GEMINI = os.getenv("TTS_GEMINI", "1") == "1"
+MODEL_TTS_GEMINI = os.getenv("MODEL_TTS_GEMINI", "gemini-2.5-flash-preview-tts")
+SUARA_GEMINI = os.getenv("SUARA_GEMINI", "Kore")
 MODEL_STT = os.getenv("MODEL_STT", "base")    # base 2,3 s vs small 5-50 s pada audio buruk
 
 # Lokasi berkas
