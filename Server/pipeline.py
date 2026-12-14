@@ -352,17 +352,23 @@ def stt_gemini(berkas_audio, model=None):
     # whisper yang berhalusinasi.
     siap = _normalisasi(berkas_audio)
     try:
-        with open(str(siap), "rb") as f:
-            r = requests.post(f"{GATEWAY_URL}/v1/audio/transcriptions",
-                              headers={"Authorization": f"Bearer {GATEWAY_KEY}"},
-                              files={"file": ("rekaman.wav", f, "audio/wav")},
-                              data={"model": model or MODEL_STT_GEMINI}, timeout=30)
-        if r.status_code != 200:
-            raise RuntimeError(f"STT Gemini menolak: HTTP {r.status_code}")
-        teks = (r.json().get("text") or "").strip()
-        if not teks:
-            raise RuntimeError("STT Gemini tidak mengembalikan teks")
-        return teks
+        # Gemini kadang menjawab 200 dengan teks kosong pada rekaman pendek
+        # (terukur pada file yang sama: sekali kosong, sekali "Selamat pagi.").
+        # Satu percobaan ulang cukup dan masih jauh lebih cepat dari whisper.
+        for percobaan in range(2):
+            with open(str(siap), "rb") as f:
+                r = requests.post(f"{GATEWAY_URL}/v1/audio/transcriptions",
+                                  headers={"Authorization": f"Bearer {GATEWAY_KEY}"},
+                                  files={"file": ("rekaman.wav", f, "audio/wav")},
+                                  data={"model": model or MODEL_STT_GEMINI}, timeout=30)
+            if r.status_code != 200:
+                raise RuntimeError(f"STT Gemini menolak: HTTP {r.status_code}")
+            teks = (r.json().get("text") or "").strip()
+            if teks:
+                return teks
+            if percobaan == 0:
+                time.sleep(0.25)
+        raise RuntimeError("STT Gemini tidak mengembalikan teks")
     finally:
         if siap != str(berkas_audio):
             try:
@@ -393,7 +399,12 @@ def stt_lokal(berkas_audio, bahasa=None):
         def _jalankan(paksa=None):
             seg, info_ = model.transcribe(siap, language=paksa or bahasa, beam_size=1,
                                           without_timestamps=True, condition_on_previous_text=False)
-            return " ".join(s.text.strip() for s in seg).strip(), info_
+            potongan, logprob = [], []
+            for s in seg:
+                potongan.append(s.text.strip())
+                logprob.append(getattr(s, "avg_logprob", -9.0))
+            rata = sum(logprob) / len(logprob) if logprob else -9.0
+            return " ".join(potongan).strip(), info_, rata
 
         def _dengan_batas(batas=25, paksa=None):
             # Executor baru tiap percobaan: executor yang sudah ditutup tidak
@@ -401,7 +412,7 @@ def stt_lokal(berkas_audio, bahasa=None):
             with _cf.ThreadPoolExecutor(max_workers=1) as ex:
                 return ex.submit(_jalankan, paksa).result(timeout=batas)
 
-        teks, info = _dengan_batas()
+        teks, info, rata = _dengan_batas()
 
         # Whisper sering salah menebak bahasa pada rekaman pendek/berisik
         # (pernah keluar huruf Jepang "おはようございます" dari ucapan Indonesia).
@@ -411,10 +422,16 @@ def stt_lokal(berkas_audio, bahasa=None):
 
         if _non_latin(teks):
             for paksa in ("id", "en"):
-                teks2, info2 = _dengan_batas(20, paksa)
+                teks2, info2, rata2 = _dengan_batas(20, paksa)
                 if teks2 and not _non_latin(teks2):
-                    teks, info = teks2, info2
+                    teks, info, rata = teks2, info2, rata2
                     break
+
+        # Whisper yakin-rendah = halusinasi. Contoh nyata: ucapan "ridwan sangat
+        # ganteng" terbaca "I'm going to have to go to the office." Lebih baik
+        # ditolak daripada speaker mengucapkan kalimat karangan.
+        if rata < -1.2:
+            raise RuntimeError("suara tidak jelas: rekaman terlalu pelan/berisik")
     finally:
         try:
             _kunci_stt.release()
