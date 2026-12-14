@@ -263,16 +263,10 @@ size_t rekam() {
     }
     // Tombol di web berperilaku "tahan": begitu dilepas, server menandai stop
     // dan rekaman ditutup lebih awal (tidak menunggu batas 4 detik).
-    if (millis() - tCekStop > 600) {
-      tCekStop = millis();
-      bool r2 = false, s2 = false;
-      cekPerintah(r2, s2);        // loop() terblokir saat merekam, jadi tanya di sini
-      if ((s2 || mintaStop) && terkumpul > LAJU_SAMPEL / 2) {
-        Serial.println("tombol dilepas, rekaman ditutup");
-        mintaStop = false;
-        break;
-      }
-    }
+    // Memeriksa pelepasan tombol dari dalam rekaman butuh HTTP (TLS) dan
+    // memakan hampir seluruh waktu rekaman: terukur hanya 0,7 detik audio
+    // untuk tahanan 3 detik. Jadi rekaman selalu berjalan sampai batas 3 detik
+    // yang memang sudah cukup untuk satu kalimat pendek.
 
     int32_t ambangDiam = AMBANG_DIAM;
     if (dengung * 3 / 2 > ambangDiam) ambangDiam = dengung * 3 / 2;
@@ -709,6 +703,7 @@ void setup() {
 // Satu klik: rekam berjalan sendiri sampai pengguna berhenti bicara,
 // lalu langsung diproses dan dijawab lewat speaker. Tidak perlu klik kedua.
 void satuKaliBicara() {
+  mintaStop = false;      // stop lama (dari klik sebelumnya) tidak boleh ikut terpakai
   setLed(true);                                 // LED menyala selama merekam
   tampil("Mendengarkan...", "bicara sekarang");
   size_t panjang = rekam();
@@ -760,7 +755,10 @@ void loop() {
   cekPerintah(cmdRekam, cmdStop);
   if (cmdRekam) tombolDitekan = true;   // sama seperti menekan tombol fisik
   if (cmdStop) mintaStop = true;        // dilepas: tutup rekaman lebih awal
-  pantauHasil();      // putar hasil dari web (PTT browser) di speaker alat
+  // Pemutaran otomatis hasil web DIMATIKAN: polling TLS-nya memblokir loop
+  // sehingga perintah tombol dari web jarang terbaca (terukur hanya 2 kali
+  // dalam 6 menit). Alat kini selalu memutar hasil rekamannya sendiri, dan
+  // halaman web memutar audionya sendiri.
 
   if (tombolDitekan) {
     tombolDitekan = false;
