@@ -488,6 +488,26 @@ void lupakanHasilLama() {
   http.end();
 }
 
+// Tombol PTT di halaman web mengirim perintah rekam; alat memeriksanya tiap
+// 0,7 detik. Jadi mic yang dipakai tetap INMP441 di alat, tombolnya di web.
+bool adaPerintahRekam() {
+  static uint32_t tCek = 0;
+  if (millis() - tCek < 700) return false;
+  tCek = millis();
+
+  HTTPClient http;
+  http.setTimeout(6000);
+  http.useHTTP10(true);
+  mulaiHttp(http, alamatServer + "/perintah/ambil");
+  http.addHeader("Connection", "close");
+  if (http.GET() != 200) { http.end(); return false; }
+  String isi = http.getString();
+  http.end();
+  DynamicJsonDocument doc(256);
+  if (deserializeJson(doc, isi)) return false;
+  return (bool)(doc["rekam"] | false);
+}
+
 void pantauHasil() {
   static uint32_t tPantau = 0;
   if (millis() - tPantau < 2000) return;
@@ -717,6 +737,9 @@ void loop() {
   if (tSebelum == HIGH && tSekarang == LOW) tombolDitekan = true;
   tSebelum = tSekarang;
 
+  if (!tombolDitekan && adaPerintahRekam()) {
+    tombolDitekan = true;      // perlakukan sama seperti tekan tombol fisik
+  }
   pantauHasil();      // putar hasil dari web (PTT browser) di speaker alat
 
   if (tombolDitekan) {

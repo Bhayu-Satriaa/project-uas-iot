@@ -30,10 +30,11 @@ curl -s localhost:8001/terbaru      # entri terakhir
 ## 3. Jalankan demo
 
 1. Buka `https://<url-tunnel>/alat`
-2. Tahan tombol **"Tahan untuk bicara"**, ucapkan satu kalimat, lepas
+2. Klik tombol **"Tahan untuk bicara"** — perintah dikirim ke ALAT, dan **mic INMP441 di alat** yang merekam 3 detik. Bicara saat layar alat menampilkan "Mendengarkan…"
 3. Kartu **Kabar proses** bergerak: `WEB` → mengenali suara → menerjemahkan → membuat suara → selesai (±3-4 detik)
 4. Suara keluar di speaker Bluetooth (browser) dan speaker breadboard (alat)
-5. Untuk sisi perangkat: tekan **tombol PTT fisik** — hasilnya muncul juga di daftar **Masuk terakhir** berlabel `ALAT`
+5. Hasilnya muncul di daftar **Masuk terakhir** berlabel `ALAT`, diputar di speaker breadboard, dan otomatis diputar di browser (speaker Bluetooth)
+6. Tombol PTT fisik di alat tetap berfungsi sebagai cadangan (perilaku sama)
 
 ## 4. Kalau bermasalah
 

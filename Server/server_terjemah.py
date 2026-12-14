@@ -17,6 +17,7 @@ Endpoint:
     GET  /riwayat                          20 percakapan terakhir
 """
 import json
+import time
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
@@ -136,6 +137,28 @@ async def terjemah(request: Request, arah: str | None = None, teks: str | None =
     if balas == "wav":
         return _balas_wav(hasil)
     return JSONResponse(hasil)
+
+
+# Tombol PTT di web mengirim perintah ke ALAT (mic INMP441), bukan merekam
+# di browser. Alat mengambil perintah lewat polling /perintah/ambil.
+_PERINTAH = {"rekam": False, "waktu": 0.0}
+
+
+@app.post("/perintah")
+def perintah(aksi: str = "rekam"):
+    if aksi == "rekam":
+        _PERINTAH["rekam"] = True
+        _PERINTAH["waktu"] = time.time()
+    return {"ok": True, "aksi": aksi}
+
+
+@app.get("/perintah/ambil")
+def ambil_perintah():
+    """Alat memanggil ini; perintah dihapus setelah diambil (sekali pakai)."""
+    if _PERINTAH["rekam"]:
+        _PERINTAH["rekam"] = False
+        return {"rekam": True}
+    return {"rekam": False}
 
 
 @app.get("/terbaru")

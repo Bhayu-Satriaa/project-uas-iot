@@ -340,12 +340,35 @@
     }
   }
 
-  el("btnRekam").addEventListener("pointerdown", function (e) { e.preventDefault(); mulaiRekam(); });
-  window.addEventListener("pointerup", function () { if (merekam) hentiRekam(); });
-  window.addEventListener("pointercancel", function () { if (merekam) hentiRekam(); });
-  window.addEventListener("blur", function () { if (merekam) hentiRekam(); });
-  window.addEventListener("keyup", function (e) { if (e.code === "Space" && merekam) hentiRekam(); });
-  el("btnRekam").addEventListener("keydown", function (e) { if (e.code === "Space" && !e.repeat) { e.preventDefault(); mulaiRekam(); } });
+  // Tombol ini MEMERINTAH ALAT merekam (mic INMP441), bukan merekam di browser.
+  var terakhirPutar = "";
+  async function perintahRekamAlat() {
+    var chip = el("kabarChip");
+    setStatus("Perintah dikirim ke alat — ia merekam 3 detik. Bicara sekarang!");
+    try { await fetch("/perintah?aksi=rekam", { method: "POST" }); } catch (e) { setStatus("Server tidak terjangkau."); return; }
+    var coba = 0;
+    var p = setInterval(async function () {
+      coba++;
+      if (coba > 40) { clearInterval(p); return; }
+      try {
+        var d = await (await fetch("/riwayat?batas=1", { cache: "no-store" })).json();
+        var it = (d.data || [])[0];
+        if (it && it.audio_url && it.audio_url !== terakhirPutar) {
+          terakhirPutar = it.audio_url;
+          clearInterval(p);
+          el("hAsli").textContent = it.asli || "—";
+          el("hTerj").textContent = it.terjemahan || "—";
+          el("kosong").hidden = true; el("hasil").hidden = false;
+          el("pemutar").src = it.audio_url;
+          el("pemutar").play().catch(function () {});
+          el("unduh").href = it.audio_url;
+          setStatus("Selesai — suara diputar di speaker yang tersambung.");
+        }
+      } catch (e) { /* ulangi */ }
+    }, 800);
+  }
+
+  el("btnRekam").addEventListener("click", function (e) { e.preventDefault(); perintahRekamAlat(); });
   el("formTeks").addEventListener("submit", kirimTeks);
 
   cekSehat();
