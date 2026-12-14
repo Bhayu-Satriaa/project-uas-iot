@@ -80,6 +80,15 @@
             </div>
           </div>
         </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title" style="margin:0">Masuk terakhir</h2>
+            <span class="badge mono" id="jumlahMasuk">0</span>
+          </div>
+          <p class="hint" style="margin:0 0 var(--s-2)">Termasuk kiriman dari tombol PTT di ESP32. Tekan Putar untuk mendengarkan lewat speaker yang tersambung ke laptop.</p>
+          <div id="daftarMasuk" class="rows"><p class="empty-row">Belum ada kiriman.</p></div>
+        </section>
       </div>
 
       <div class="stack">
@@ -129,6 +138,42 @@
   var ctx = null, node = null, stream = null, potongan = [], laju = 16000, merekam = false, batas = null;
 
   function el(id) { return document.getElementById(id); }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  // Daftar kiriman terakhir (dari alat maupun dari halaman ini) + tombol putar.
+  async function muatMasuk() {
+    try {
+      var res = await fetch("/riwayat?batas=20", { cache: "no-store" });
+      var data = (await res.json()).data || [];
+      data.reverse();
+      el("jumlahMasuk").textContent = data.length;
+      var box = el("daftarMasuk");
+      if (!data.length) { box.innerHTML = '<p class="empty-row">Belum ada kiriman.</p>'; return; }
+      box.innerHTML = data.map(function (it) {
+        var url = it.audio_url || "";
+        var sumber = (it.sumber || "web").toUpperCase();
+        return '<div class="row" role="listitem">' +
+          '<span class="dir">' + esc(sumber) + '</span>' +
+          '<span class="asli">' + esc(it.asli || "—") + '</span>' +
+          '<span class="terj">' + esc(it.terjemahan || "—") + '</span>' +
+          '<span class="act">' + (url
+            ? '<button class="btn ghost" type="button" data-src="' + esc(url) + '">Putar</button>'
+            : "—") + '</span>' +
+          '</div>';
+      }).join("");
+    } catch (e) { /* diamkan: halaman tetap bisa dipakai */ }
+  }
+
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest ? e.target.closest("button[data-src]") : null;
+    if (!b) return;
+    el("pemutar").src = b.getAttribute("data-src");
+    el("pemutar").play().catch(function () {});
+  });
   function setStatus(t) { el("statusRekam").innerHTML = t; }
   function sec(n) { return (typeof n === "number" ? n : 0).toFixed(2) + "s"; }
 
@@ -264,6 +309,8 @@
   el("formTeks").addEventListener("submit", kirimTeks);
 
   cekSehat();
+  muatMasuk();
+  setInterval(muatMasuk, 2000);      // kiriman dari alat muncul tanpa reload
 })();
 </script>
 </body>

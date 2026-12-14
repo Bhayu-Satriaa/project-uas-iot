@@ -469,7 +469,7 @@ def ke_wav(mp3_bytes, laju=16000):
 
 
 # --------------------------------------------------------------------------
-def proses(arah=None, teks=None, berkas_audio=None, simpan_riwayat=True):
+def proses(arah=None, teks=None, berkas_audio=None, simpan_riwayat=True, sumber="web"):
     """Jalankan seluruh alur.
 
     `teks` diisi  -> tahap pengenal suara dilewati (untuk uji dari terminal).
@@ -499,7 +499,7 @@ def proses(arah=None, teks=None, berkas_audio=None, simpan_riwayat=True):
     arah = tentukan_arah(teks=teks, arah=arah, bahasa_terdeteksi=bahasa_sumber)
     asal, tujuan = arah.split("-")
 
-    hasil.update({"arah": arah, "asli": teks})
+    hasil.update({"arah": arah, "asli": teks, "sumber": sumber})
     terjemahan, waktu["terjemah"] = _ukur(terjemah, teks, arah)
     hasil["terjemahan"] = terjemahan
     audio, waktu["suara"] = _ukur(buat_suara, terjemahan, tujuan)

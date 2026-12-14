@@ -108,7 +108,7 @@ async def terjemah(request: Request, arah: str | None = None, teks: str | None =
 
     if teks:
         try:
-            return JSONResponse(pipeline.proses(arah=arah, teks=teks))
+            return JSONResponse(pipeline.proses(arah=arah, teks=teks, sumber="web"))
         except Exception as e:
             raise HTTPException(503, f"gagal memproses: {e}")
 
@@ -119,7 +119,7 @@ async def terjemah(request: Request, arah: str | None = None, teks: str | None =
     berkas = DIR_SERVER / "masuk.wav"
     berkas.write_bytes(audio_masuk)
     try:
-        hasil = pipeline.proses(arah=arah, berkas_audio=str(berkas))
+        hasil = pipeline.proses(arah=arah, berkas_audio=str(berkas), sumber="alat")
     except Exception as e:
         raise HTTPException(503, str(e))
     if balas == "wav":
