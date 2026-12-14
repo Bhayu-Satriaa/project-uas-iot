@@ -19,7 +19,8 @@ Endpoint:
 import json
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
+                               PlainTextResponse, Response)
 
 import pipeline
 from konfigurasi import (BERKAS_RIWAYAT, DIR_SERVER, DIR_SUARA, GATEWAY_URL,
@@ -80,8 +81,28 @@ def sehat():
     }
 
 
+def _balas_wav(hasil):
+    """Balas badan HTTP langsung berupa WAV + teks di header.
+
+    Alat jadi cukup sekali jalan (satu handshake TLS) untuk kirim audio dan
+    menerima suara. Menghilangkan satu permintaan GET = hemat 1-2 detik.
+    """
+    from urllib.parse import quote
+
+    nama = hasil["audio_url"].rsplit("/", 1)[-1]
+    berkas = DIR_SUARA / nama
+    if not berkas.exists():
+        raise HTTPException(503, "berkas suara hasil tidak ditemukan")
+    return Response(content=berkas.read_bytes(), media_type="audio/wav",
+                    headers={"X-Arah": hasil["arah"],
+                             "X-Teks-Asli": quote(hasil["asli"][:160]),
+                             "X-Terjemahan": quote(hasil["terjemahan"][:160]),
+                             "X-Total": str(hasil["total"])})
+
+
 @app.post("/terjemah")
-async def terjemah(request: Request, arah: str | None = None, teks: str | None = None):
+async def terjemah(request: Request, arah: str | None = None, teks: str | None = None,
+                   balas: str | None = None):
     if arah not in (None, "id-en", "en-id"):
         raise HTTPException(400, "arah harus 'id-en', 'en-id', atau dikosongkan (otomatis)")
 
@@ -98,9 +119,12 @@ async def terjemah(request: Request, arah: str | None = None, teks: str | None =
     berkas = DIR_SERVER / "masuk.wav"
     berkas.write_bytes(audio_masuk)
     try:
-        return JSONResponse(pipeline.proses(arah=arah, berkas_audio=str(berkas)))
+        hasil = pipeline.proses(arah=arah, berkas_audio=str(berkas))
     except Exception as e:
         raise HTTPException(503, str(e))
+    if balas == "wav":
+        return _balas_wav(hasil)
+    return JSONResponse(hasil)
 
 
 @app.get("/suara/{nama}")

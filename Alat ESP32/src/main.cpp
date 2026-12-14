@@ -34,7 +34,7 @@ WiFiMulti wifiMulti;
 // Server penerjemah (laptop pemilik server). Bisa ditimpa saat build:
 //   pio run -t upload --project-option "build_flags=-DSERVER_URL=\"http://192.168.1.10:8001\""
 #ifndef SERVER_URL
-#define SERVER_URL "https://answers-reasons-bass-florida.trycloudflare.com"   // cek IP laptop: `ip -4 addr` di Mint
+#define SERVER_URL "https://communication-phillips-gods-humidity.trycloudflare.com"   // cek IP laptop: `ip -4 addr` di Mint
 #endif
 const char *SERVER = SERVER_URL;
 // Di simulator Wokwi, laptop bisa dijangkau lewat host.wokwi.internal:
@@ -319,10 +319,29 @@ void putarDariServer(const String &url) {
 }
 
 // ------------------------------ KIRIM KE SERVER ------------------------------
+// Header X-Terjemahan berisi teks ber-URL-encode; ubah kembali agar bisa tampil.
+String urldecode(const String &s) {
+  String out;
+  for (size_t i = 0; i < s.length(); i++) {
+    if (s[i] == '%' && i + 2 < s.length()) {
+      char buf[3] = {s[i + 1], s[i + 2], 0};
+      out += (char)strtol(buf, NULL, 16);
+      i += 2;
+    } else if (s[i] == '+') {
+      out += ' ';
+    } else {
+      out += s[i];
+    }
+  }
+  return out;
+}
+
 bool kirimDanPutar(size_t panjangData) {
   tulisHeaderWav(wav, panjangData);
   HTTPClient http;
-  mulaiHttp(http, alamatServer + "/terjemah");
+  // balas=wav: server mengirim suara langsung di badan respons, jadi alat
+  // tidak perlu permintaan GET kedua (hemat satu handshake TLS ~1-2 detik).
+  mulaiHttp(http, alamatServer + "/terjemah?balas=wav");
   http.setTimeout(60000);
   http.useHTTP10(true);                       // framing sederhana, hindari -11
   http.addHeader("Connection", "close");
@@ -339,29 +358,39 @@ bool kirimDanPutar(size_t panjangData) {
     setLed(false);
     return true;
   }
-  String balasan = http.getString();
-  http.end();
+  String jenis = http.header("Content-Type");
+  String asli = urldecode(http.header("X-Teks-Asli"));
+  String terj = urldecode(http.header("X-Terjemahan"));
+  String total = http.header("X-Total");
 
-  // Balasan JSON hanya dipakai untuk menampilkan teks. Kalau gagal dibaca
-  // (jalur TLS kadang memutus body), pemutaran tetap jalan lewat nama tetap.
-  DynamicJsonDocument doc(1024);                           // ArduinoJson 6
-  bool terbaca = !deserializeJson(doc, balasan);
-  const char *asli = terbaca ? (doc["asli"] | "") : "";
-  const char *terj = terbaca ? (doc["terjemahan"] | "") : "";
-  const char *urlSuara = terbaca ? (doc["audio_url"] | "") : "";
-  if (!terbaca) {
-    Serial.println("balasan tidak terbaca, memakai /suara/terakhir.wav");
-    urlSuara = "/suara/terakhir.wav";
+  if (jenis.startsWith("audio/")) {
+    // Satu permintaan: badan respons langsung berupa WAV, alirkan ke I2S.
+    WiFiClient *aliran = http.getStreamPtr();
+    uint8_t header[44];
+    size_t dapat = aliran->readBytes(header, 44);
+    Serial.printf("asli: %s\nterjemahan: %s\ntotal: %s detik (header %u byte)\n",
+                  asli.c_str(), terj.c_str(), total.c_str(), (unsigned)dapat);
+    tampil(asli.substring(0, 16).c_str(), terj.substring(0, 16).c_str());
+    siapkanAmp();
+    setLed(true);
+    size_t n;
+    while (aliran->connected() || aliran->available()) {
+      n = aliran->readBytes(bufPutar, 2048);
+      if (!n) break;
+      size_t ditulis = 0;
+      i2s_write(PORT_I2S, bufPutar, n, &ditulis, portMAX_DELAY);
+      if (!ditulis) break;
+    }
+    i2s_zero_dma_buffer(PORT_I2S);
+    http.end();
+    setLed(false);
+    return true;
   }
-  Serial.printf("asli: %s\nterjemahan: %s\ntotal: %.2f detik\n",
-                asli, terj, (float)(doc["total"] | 0.0));
-  tampil(String(asli).substring(0, 16).c_str(), String(terj).substring(0, 16).c_str());
 
-  if (!urlSuara[0]) return false;
-  setLed(true);                                // LED menyala saat memutar suara
-  putarDariServer(alamatServer + urlSuara);
-  setLed(false);
-  return true;
+  // Bukan audio (mis. JSON galat): tetap tampilkan isinya.
+  Serial.printf("balasan bukan audio (%s): %s\n", jenis.c_str(), http.getString().c_str());
+  http.end();
+  return false;
 }
 
 // ------------------------------ UTAMA ------------------------------

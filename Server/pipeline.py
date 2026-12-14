@@ -16,8 +16,9 @@ import uuid
 import requests
 
 from konfigurasi import (BAHASA, BERKAS_RIWAYAT, DIR_SUARA, GATEWAY_KEY,
-                         GATEWAY_URL, MODEL_CADANGAN, MODEL_STT, MODEL_TTS_GEMINI,
-                         MODEL_TERJEMAH, SUARA, SUARA_GEMINI, TTS_GEMINI)
+                         GATEWAY_URL, MODEL_CADANGAN, MODEL_STT, MODEL_STT_GEMINI,
+                         MODEL_TTS_GEMINI, MODEL_TERJEMAH, STT_GEMINI, SUARA,
+                         SUARA_GEMINI, TTS_GEMINI)
 
 HEAD = {"Authorization": f"Bearer {GATEWAY_KEY}", "Content-Type": "application/json"}
 
@@ -319,6 +320,26 @@ def _normalisasi(berkas_audio, target=0.85):
     return tmp.name
 
 
+def stt_gemini(berkas_audio, model=None):
+    """Pengenal suara Gemini Transcribe lewat gateway (0,4-0,8 s).
+
+    Lebih akurat daripada whisper `base` pada uji 8 sampel (8/8 vs 7/8) dan
+    jauh lebih cepat. Kuota gratis terbatas -> pemanggil wajib menyiapkan
+    cadangan lokal.
+    """
+    with open(str(berkas_audio), "rb") as f:
+        r = requests.post(f"{GATEWAY_URL}/v1/audio/transcriptions",
+                          headers={"Authorization": f"Bearer {GATEWAY_KEY}"},
+                          files={"file": (pathlib.Path(str(berkas_audio)).name, f, "audio/wav")},
+                          data={"model": model or MODEL_STT_GEMINI}, timeout=30)
+    if r.status_code != 200:
+        raise RuntimeError(f"STT Gemini menolak: HTTP {r.status_code}")
+    teks = (r.json().get("text") or "").strip()
+    if not teks:
+        raise RuntimeError("STT Gemini tidak mengembalikan teks")
+    return teks
+
+
 def stt_lokal(berkas_audio, bahasa=None):
     """Pengenal suara lokal (faster-whisper).
 
@@ -358,6 +379,17 @@ def stt_lokal(berkas_audio, bahasa=None):
     if not teks:
         raise RuntimeError("tidak ada suara terbaca pada rekaman")
     return teks, getattr(info, "language", "id")
+
+
+def stt_pilih(berkas_audio):
+    """Jalur tercepat lebih dulu: Gemini, lalu whisper lokal bila gagal."""
+    if STT_GEMINI:
+        try:
+            teks = stt_gemini(berkas_audio)
+            return teks, (_bahasa_teks(teks) or "id")
+        except Exception as e:
+            print(f"[stt] Gemini gagal ({e}); beralih ke whisper lokal", flush=True)
+    return stt_lokal(berkas_audio)
 
 
 def stt_siap():
@@ -415,7 +447,7 @@ def proses(arah=None, teks=None, berkas_audio=None, simpan_riwayat=True):
                 "rekaman kosong (semua sampel 0): mikrofon tidak mengirim data. "
                 "Cek VDD mic di 3V3, L/R ke GND, SCK=32 WS=33 SD=34, dan kabel data tidak tertukar"
             )
-        teks, waktu["stt"] = _ukur(stt_lokal, berkas_audio)
+        teks, waktu["stt"] = _ukur(stt_pilih, berkas_audio)
         if isinstance(teks, tuple):
             teks, bahasa_sumber = teks
 
