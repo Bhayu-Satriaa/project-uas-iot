@@ -467,6 +467,62 @@ bool kirimDanPutar(size_t panjangData) {
   return false;
 }
 
+// --------------------------- PANTAU HASIL ---------------------------
+// Untuk demo "PTT dari web": alat memeriksa hasil terbaru tiap 2 detik.
+// Begitu audio_url berubah, suara terjemahan diputar di speaker breadboard.
+String urlTerakhir = "";
+
+void lupakanHasilLama() {
+  // Saat boot, catat hasil terakhir sebagai "sudah diputar" supaya alat tidak
+  // memutar ulang terjemahan lama begitu demo dimulai.
+  HTTPClient http;
+  http.setTimeout(8000);
+  http.useHTTP10(true);
+  mulaiHttp(http, alamatServer + "/terbaru");
+  http.addHeader("Connection", "close");
+  int kode = http.GET();
+  if (kode == 200) {
+    DynamicJsonDocument doc(1024);
+    if (!deserializeJson(doc, http.getString())) urlTerakhir = (const char *)(doc["audio_url"] | "");
+  }
+  http.end();
+}
+
+void pantauHasil() {
+  static uint32_t tPantau = 0;
+  if (millis() - tPantau < 2000) return;
+  tPantau = millis();
+
+  HTTPClient http;
+  http.setTimeout(10000);
+  http.useHTTP10(true);
+  mulaiHttp(http, alamatServer + "/terbaru");
+  http.addHeader("Connection", "close");
+  int kode = http.GET();
+  if (kode != 200) { http.end(); return; }
+  String isi = http.getString();
+  http.end();
+
+  DynamicJsonDocument doc(1024);
+  if (deserializeJson(doc, isi)) return;
+  const char *url = doc["audio_url"] | "";
+  if (!url[0]) return;
+
+  String u(url);
+  if (u == urlTerakhir) return;              // sudah pernah diputar
+  urlTerakhir = u;
+
+  String asli = doc["asli"] | "";
+  String terj = doc["terjemahan"] | "";
+  Serial.printf("[pantau] hasil baru (%s): %s -> %s\n",
+                (const char *)(doc["sumber"] | "?"), asli.c_str(), terj.c_str());
+  tampil(asli.substring(0, 16).c_str(), terj.substring(0, 16).c_str());
+  setLed(true);
+  putarDariServer(alamatServer + u);
+  setLed(false);
+  tampil("Siap", "Klik untuk bicara");
+}
+
 // ------------------------------ UTAMA ------------------------------
 void saatTombolDitekan();                // didefinisikan bersama loop()
 
@@ -599,6 +655,7 @@ void setup() {
     // Indikasi LED berkedip 2x: Sistem Siap
     kedipLed(2, 200, 100);
     tampil("WiFi tersambung", "Tahan tombol");
+    lupakanHasilLama();
 #if MONITOR_MIC
     monitorMic();        // diagnosa: pantau mic sambil WiFi aktif
 #endif
@@ -659,6 +716,8 @@ void loop() {
   bool tSekarang = digitalRead(PIN_TOMBOL);
   if (tSebelum == HIGH && tSekarang == LOW) tombolDitekan = true;
   tSebelum = tSekarang;
+
+  pantauHasil();      // putar hasil dari web (PTT browser) di speaker alat
 
   if (tombolDitekan) {
     tombolDitekan = false;

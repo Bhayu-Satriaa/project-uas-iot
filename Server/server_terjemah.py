@@ -138,6 +138,27 @@ async def terjemah(request: Request, arah: str | None = None, teks: str | None =
     return JSONResponse(hasil)
 
 
+@app.get("/terbaru")
+def terbaru():
+    """Hasil terakhir untuk dipantau alat (dipakai saat PTT dari web).
+
+    Alat memanggil ini berkala; begitu audio_url berubah, alat memutar suara
+    terjemahan di speaker breadboard, jadi satu kiriman dari web terdengar di
+    dua tempat: speaker browser (Bluetooth) dan speaker alat.
+    """
+    if not BERKAS_RIWAYAT.exists():
+        return {}
+    baris = [b for b in BERKAS_RIWAYAT.read_text(encoding="utf-8").split("\n") if b.strip()]
+    for b in reversed(baris):
+        try:
+            d = json.loads(b)
+        except ValueError:
+            continue
+        if d.get("audio_url"):
+            return {k: d.get(k) for k in ("audio_url", "asli", "terjemahan", "sumber", "total")}
+    return {}
+
+
 @app.get("/status")
 def status():
     """Keadaan pemrosesan terkini, dipakai halaman /alat untuk umpan balik."""
