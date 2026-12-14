@@ -314,9 +314,12 @@ def _normalisasi(berkas_audio, target=0.85):
     if not data.size:
         return str(berkas_audio)
     puncak = float(np.abs(data).max()) / 32768.0
-    if puncak < 1e-4 or puncak >= target:
+    if puncak < 1e-4:
         return str(berkas_audio)
-    skala = min(8.0, target / puncak)          # batasi supaya derau tidak ikut meledak
+    # Dua arah: naikkan bila terlalu pelan, turunkan bila hampir clip.
+    # Dulu hanya menaikkan, sehingga rekaman yang clip (puncak 32766) lolos
+    # apa adanya dan STT mendengar "No! No!" dari distorsi.
+    skala = max(0.2, min(8.0, target / puncak))
     hasil = np.clip(data.astype(np.float32) * skala, -32768, 32767).astype(np.int16)
     tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
     with wave.open(tmp.name, "wb") as w:
@@ -334,17 +337,29 @@ def stt_gemini(berkas_audio, model=None):
     jauh lebih cepat. Kuota gratis terbatas -> pemanggil wajib menyiapkan
     cadangan lokal.
     """
-    with open(str(berkas_audio), "rb") as f:
-        r = requests.post(f"{GATEWAY_URL}/v1/audio/transcriptions",
-                          headers={"Authorization": f"Bearer {GATEWAY_KEY}"},
-                          files={"file": (pathlib.Path(str(berkas_audio)).name, f, "audio/wav")},
-                          data={"model": model or MODEL_STT_GEMINI}, timeout=30)
-    if r.status_code != 200:
-        raise RuntimeError(f"STT Gemini menolak: HTTP {r.status_code}")
-    teks = (r.json().get("text") or "").strip()
-    if not teks:
-        raise RuntimeError("STT Gemini tidak mengembalikan teks")
-    return teks
+    # Rekaman alat terukur hanya 14% skala penuh. Tanpa dinaikkan dulu, Gemini
+    # menjawab 200 dengan teks kosong (dianggap tidak ada suara) lalu jatuh ke
+    # whisper yang berhalusinasi.
+    siap = _normalisasi(berkas_audio)
+    try:
+        with open(str(siap), "rb") as f:
+            r = requests.post(f"{GATEWAY_URL}/v1/audio/transcriptions",
+                              headers={"Authorization": f"Bearer {GATEWAY_KEY}"},
+                              files={"file": ("rekaman.wav", f, "audio/wav")},
+                              data={"model": model or MODEL_STT_GEMINI}, timeout=30)
+        if r.status_code != 200:
+            raise RuntimeError(f"STT Gemini menolak: HTTP {r.status_code}")
+        teks = (r.json().get("text") or "").strip()
+        if not teks:
+            raise RuntimeError("STT Gemini tidak mengembalikan teks")
+        return teks
+    finally:
+        if siap != str(berkas_audio):
+            try:
+                import os as _os
+                _os.unlink(siap)
+            except OSError:
+                pass
 
 
 def stt_lokal(berkas_audio, bahasa=None):
@@ -365,13 +380,31 @@ def stt_lokal(berkas_audio, bahasa=None):
         # mengulang puluhan detik. Lebih baik gagal cepat daripada alat menunggu.
         import concurrent.futures as _cf
 
-        def _jalankan():
-            seg, info_ = model.transcribe(siap, language=bahasa, beam_size=1,
+        def _jalankan(paksa=None):
+            seg, info_ = model.transcribe(siap, language=paksa or bahasa, beam_size=1,
                                           without_timestamps=True, condition_on_previous_text=False)
             return " ".join(s.text.strip() for s in seg).strip(), info_
 
-        with _cf.ThreadPoolExecutor(max_workers=1) as ex:
-            teks, info = ex.submit(_jalankan).result(timeout=25)
+        def _dengan_batas(batas=25, paksa=None):
+            # Executor baru tiap percobaan: executor yang sudah ditutup tidak
+            # bisa dipakai submit lagi (RuntimeError 'after shutdown').
+            with _cf.ThreadPoolExecutor(max_workers=1) as ex:
+                return ex.submit(_jalankan, paksa).result(timeout=batas)
+
+        teks, info = _dengan_batas()
+
+        # Whisper sering salah menebak bahasa pada rekaman pendek/berisik
+        # (pernah keluar huruf Jepang "おはようございます" dari ucapan Indonesia).
+        # Bila hasilnya bukan aksara Latin, ulangi dengan bahasa dipaksa id lalu en.
+        def _non_latin(t):
+            return any(ord(c) > 0x24F for c in t if c.isalpha())
+
+        if _non_latin(teks):
+            for paksa in ("id", "en"):
+                teks2, info2 = _dengan_batas(20, paksa)
+                if teks2 and not _non_latin(teks2):
+                    teks, info = teks2, info2
+                    break
     finally:
         try:
             _kunci_stt.release()

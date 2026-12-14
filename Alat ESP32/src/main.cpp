@@ -244,7 +244,10 @@ size_t rekam() {
       int32_t mentah = buf32[2 * i + geser];
       // >>16 terbukti clip (puncak 1,0) saat mulut 2 cm; >>17 memberi ruang
       // kepala, sisanya diangkat oleh normalisasi volume di server.
-      int16_t s = (int16_t)(mentah >> 17);
+      // Gain 4x: rekaman pelan terukur -40 dBFS (perlu dinaikkan), tetapi
+      // ucapan dekat mic sempat clip di >>14 (puncak 32766). >>15 memberi
+      // ruang kepala; sisa penyesuaian dilakukan normalisasi di server.
+      int16_t s = (int16_t)(mentah >> 15);
       // Batasi lompatan satu sampel: mic kadang mengeluarkan spike 0x80xxxxxx
       // (tanda berbalik) yang membuat puncak palsu dan merusak STT.
       if (terkumpul && abs((int)s - (int)sampel[terkumpul - 1]) > 6000)
