@@ -52,6 +52,8 @@ const int32_t  AMBANG_DIAM     = 350;           // di bawah ini dianggap hening
 const uint32_t DIAM_MS         = 700;           // hening selama ini = selesai
 const uint32_t TUNGGU_BICARA_MS = 5000;         // batas menunggu suara pertama
 #define REKAM_PAKSA 1                            // 1 = rekam 3 detik tanpa deteksi
+#define MONITOR_MIC 0                            // 1 = hanya cetak statistik mic (diagnosa kabel)
+#define TEST_LED 0                               // 1 = kedipkan LED terus (uji kabel LED)
 const uint32_t MAKS_DETIK  = 3;                 // batas durasi rekaman (3 detik)
 const size_t   MAKS_SAMPEL = (size_t)LAJU_SAMPEL * MAKS_DETIK;
 const size_t   UKURAN_WAV  = MAKS_SAMPEL * 2 + 44;
@@ -280,6 +282,36 @@ size_t rekam() {
   return terkumpul * 2;
 }
 
+// --------------------------- MONITOR MIC ---------------------------
+// Mode diagnosa: cetak statistik sinyal tiap 0,5 detik supaya kabel yang
+// longgar bisa dicari sambil digoyang. Tidak mengirim apa pun ke server.
+void monitorMic() {
+  siapkanMic();
+  Serial.println("MODE MONITOR MIC: goyang/tekan tiap kabel, lihat angkanya.");
+  Serial.println("sehat = min/max berubah-ubah mengikuti suara | rusak = menempel 32000-an");
+  int32_t *buf32 = (int32_t *)bufPutar;
+  while (true) {
+    uint32_t t0 = millis();
+    int32_t mx = -32768, mn = 32767;
+    int64_t jumlah = 0;
+    int32_t n = 0;
+    while (millis() - t0 < 500) {
+      size_t baca = 0;
+      i2s_read(PORT_I2S, bufPutar, 2048, &baca, portMAX_DELAY);
+      for (size_t i = 0; i + 1 < baca / 4; i += 2) {
+        int32_t kiri = buf32[i] >> 17;
+        if (kiri > mx) mx = kiri;
+        if (kiri < mn) mn = kiri;
+        jumlah += kiri;
+        n++;
+      }
+    }
+    Serial.printf("mic: min %6ld max %6ld rata %6ld | rentang %ld\n",
+                  (long)mn, (long)mx, n ? (long)(jumlah / n) : 0L, (long)(mx - mn));
+    delay(150);
+  }
+}
+
 // ------------------------------ PUTAR ------------------------------
 void putarDariServer(const String &url) {
   siapkanAmp();
@@ -346,6 +378,10 @@ bool kirimDanPutar(size_t panjangData) {
   http.useHTTP10(true);                       // framing sederhana, hindari -11
   http.addHeader("Connection", "close");
   http.addHeader("Content-Type", "audio/wav");
+  // HTTPClient hanya menyimpan header yang didaftarkan; tanpa ini
+  // header("X-Terjemahan") selalu kosong walau server mengirimnya.
+  static const char *kunciHeader[] = {"X-Teks-Asli", "X-Terjemahan", "X-Total"};
+  http.collectHeaders(kunciHeader, 3);
   int kode = http.POST(wav, panjangData + 44);
   if (kode != 200) {
     Serial.printf("server menjawab %d: %s\n", kode, http.getString().c_str());
@@ -358,18 +394,23 @@ bool kirimDanPutar(size_t panjangData) {
     setLed(false);
     return true;
   }
-  String jenis = http.header("Content-Type");
   String asli = urldecode(http.header("X-Teks-Asli"));
   String terj = urldecode(http.header("X-Terjemahan"));
   String total = http.header("X-Total");
 
-  if (jenis.startsWith("audio/")) {
+  // Ditentukan dari 4 byte pertama ("RIFF"), bukan dari header Content-Type:
+  // header kadang kosong pada jalur TLS, dan tubuh JSON galat harus dibedakan.
+  WiFiClient *stream0 = http.getStreamPtr();
+  uint8_t awal[4] = {0};
+  size_t dapatAwal = stream0->readBytes(awal, 4);
+
+  if (dapatAwal == 4 && memcmp(awal, "RIFF", 4) == 0) {
     // Satu permintaan: badan respons langsung berupa WAV, alirkan ke I2S.
-    WiFiClient *aliran = http.getStreamPtr();
-    uint8_t header[44];
-    size_t dapat = aliran->readBytes(header, 44);
+    WiFiClient *aliran = stream0;
+    uint8_t sisa[40];
+    size_t dapat = aliran->readBytes(sisa, 40);   // 4 byte RIFF sudah terbaca
     Serial.printf("asli: %s\nterjemahan: %s\ntotal: %s detik (header %u byte)\n",
-                  asli.c_str(), terj.c_str(), total.c_str(), (unsigned)dapat);
+                  asli.c_str(), terj.c_str(), total.c_str(), (unsigned)(dapat + 4));
     tampil(asli.substring(0, 16).c_str(), terj.substring(0, 16).c_str());
     siapkanAmp();
     setLed(true);
@@ -388,7 +429,8 @@ bool kirimDanPutar(size_t panjangData) {
   }
 
   // Bukan audio (mis. JSON galat): tetap tampilkan isinya.
-  Serial.printf("balasan bukan audio (%s): %s\n", jenis.c_str(), http.getString().c_str());
+  String isi = String((char *)awal).substring(0, dapatAwal) + stream0->readString();
+  Serial.printf("balasan bukan audio: %s\n", isi.c_str());
   http.end();
   return false;
 }
@@ -416,6 +458,22 @@ void setup() {
   } else {
     Serial.println("Alokasi buffer WAV: BERHASIL!");
   }
+
+#if MONITOR_MIC
+  monitorMic();          // tidak pernah kembali: khusus diagnosa kabel mic
+#endif
+
+#if TEST_LED
+  // Uji kabel LED: GPIO 13 kedip 200 ms terus-menerus, tanpa WiFi/server.
+  Serial.println("MODE UJI LED: GPIO 13 kedip 200 ms. Cabut-colok kabel, LED harus ikut.");
+  bool nyala = false;
+  while (true) {
+    nyala = !nyala;
+    digitalWrite(PIN_LED, nyala ? HIGH : LOW);
+    Serial.printf("GPIO %d = %s\n", PIN_LED, nyala ? "HIGH" : "LOW");
+    delay(200);
+  }
+#endif
 
   WiFi.mode(WIFI_STA);
   // Daftar AP portabel (Hotspot HP tim, WiFi Kampus & Simulator Wokwi)
