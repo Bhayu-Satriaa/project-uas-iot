@@ -468,10 +468,13 @@ bool kirimDanPutar(size_t panjangData) {
 }
 
 // ------------------------------ UTAMA ------------------------------
+void IRAM_ATTR saatTombolDitekan();      // didefinisikan bersama loop()
+
 void setup() {
   Serial.begin(115200);
   delay(300);
   pinMode(PIN_TOMBOL, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(PIN_TOMBOL), saatTombolDitekan, FALLING);
   pinMode(PIN_LED, OUTPUT);
   setLed(false);
 
@@ -633,21 +636,28 @@ void satuKaliBicara() {
   tampil("Selesai", "Klik untuk bicara");
 }
 
+// Tekanan tombol dicatat lewat interrupt, bukan polling. Selama memproses
+// (HTTP + TTS bisa 2-16 detik) loop terblokir, sehingga polling melewatkan
+// klik yang datang di tengah proses - itulah sebabnya kiriman "kadang masuk
+// kadang tidak". ISR tetap jalan walau loop sedang menunggu jaringan.
+volatile bool tombolDitekan = false;
+volatile uint32_t tombolTerakhir = 0;
+
+void IRAM_ATTR saatTombolDitekan() {
+  uint32_t kini = millis();
+  if (kini - tombolTerakhir > 250) {        // redam pantulan kontak
+    tombolTerakhir = kini;
+    tombolDitekan = true;
+  }
+}
+
 void loop() {
   // Jaga koneksi WiFi tetap terhubung secara otomatis di background
   wifiMulti.run();
 
-  static bool tombolSebelumnya = HIGH;
-  bool tombolSekarang = digitalRead(PIN_TOMBOL);
-
-  // Deteksi tepi turun (klik), bukan tahan tombol
-  if (tombolSebelumnya == HIGH && tombolSekarang == LOW) {
-    delay(40);                                  // redam pantulan kontak
-    if (digitalRead(PIN_TOMBOL) == LOW) {
-      satuKaliBicara();
-      while (digitalRead(PIN_TOMBOL) == LOW) delay(20);   // tunggu tombol dilepas
-    }
+  if (tombolDitekan) {
+    tombolDitekan = false;
+    satuKaliBicara();
   }
-  tombolSebelumnya = digitalRead(PIN_TOMBOL);
-  delay(20);
+  delay(15);
 }

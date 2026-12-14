@@ -123,6 +123,15 @@ async def terjemah(request: Request, arah: str | None = None, teks: str | None =
         hasil = pipeline.proses(arah=arah, berkas_audio=str(berkas), sumber="alat")
     except Exception as e:
         pipeline.STATUS.update(sedang=False, tahap="gagal", hasil=str(e))
+        # Kegagalan juga dicatat supaya dashboard bisa menampilkan "ditolak",
+        # bukan seolah kiriman tidak pernah masuk.
+        try:
+            with open(BERKAS_RIWAYAT, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"arah": arah or "-", "asli": "", "terjemahan": "",
+                                    "sumber": "alat", "status": "gagal",
+                                    "galat": str(e)[:160], "total": 0}, ensure_ascii=False) + "\n")
+        except OSError:
+            pass
         raise HTTPException(503, str(e))
     if balas == "wav":
         return _balas_wav(hasil)

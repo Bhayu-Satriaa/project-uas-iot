@@ -164,10 +164,11 @@
       box.innerHTML = data.map(function (it) {
         var url = it.audio_url || "";
         var sumber = (it.sumber || "web").toUpperCase();
+        var gagal = it.status === "gagal";
         return '<div class="row" role="listitem">' +
           '<span class="dir">' + esc(sumber) + '</span>' +
-          '<span class="asli">' + esc(it.asli || "—") + '</span>' +
-          '<span class="terj">' + esc(it.terjemahan || "—") + '</span>' +
+          '<span class="asli">' + (gagal ? "ditolak" : esc(it.asli || "—")) + '</span>' +
+          '<span class="terj">' + esc(gagal ? (it.galat || "tidak diproses") : (it.terjemahan || "—")) + '</span>' +
           '<span class="act">' + (url
             ? '<button class="btn ghost" type="button" data-src="' + esc(url) + '">Putar</button>'
             : "—") + '</span>' +
