@@ -61,6 +61,14 @@
 
         <section class="card">
           <div class="card-head">
+            <h2 class="card-title" style="margin:0">Kabar proses</h2>
+            <span class="badge" id="kabarChip">—</span>
+          </div>
+          <p id="kabarTeks" class="hint" style="margin:0">Memuat keadaan…</p>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
             <h2 class="card-title" style="margin:0">Hasil</h2>
             <span class="badge" id="arahBadge">—</span>
           </div>
@@ -166,6 +174,37 @@
           '</div>';
       }).join("");
     } catch (e) { /* diamkan: halaman tetap bisa dipakai */ }
+  }
+
+  var TAHAP = { menerima: "rekaman diterima", "mengenali suara": "mengenali suara",
+                "menerjemahkan": "menerjemahkan", "membuat suara": "membuat suara",
+                selesai: "selesai", gagal: "gagal", menunggu: "menunggu" };
+
+  async function muatKabar() {
+    try {
+      var d = await (await fetch("/status", { cache: "no-store" })).json();
+      var chip = el("kabarChip"), teks = el("kabarTeks");
+      if (d.sedang) {
+        chip.className = "chip live";
+        chip.textContent = (d.sumber || "").toUpperCase();
+        teks.innerHTML = "Sedang <strong>" + esc(TAHAP[d.tahap] || d.tahap) + "</strong> · " +
+          (typeof d.umur === "number" ? d.umur.toFixed(1) : "0") + " s" +
+          (d.asli ? " · <span class=\"mono\">" + esc(d.asli.slice(0, 40)) + "</span>" : "");
+      } else if (d.tahap === "gagal") {
+        chip.className = "chip off";
+        chip.textContent = "GAGAL";
+        teks.innerHTML = esc(d.hasil || "pemrosesan gagal");
+      } else if (d.selesai) {
+        chip.className = "chip live";
+        chip.textContent = (d.sumber || "").toUpperCase();
+        teks.innerHTML = "Selesai " + (d.sejak != null ? d.sejak.toFixed(0) : "0") + " s lalu · " +
+          esc((d.asli || "").slice(0, 40)) + " → <strong>" + esc((d.hasil || "").slice(0, 40)) + "</strong>";
+      } else {
+        chip.className = "chip";
+        chip.textContent = "SIAP";
+        teks.textContent = "Menunggu kiriman dari alat (tombol PTT) atau dari halaman ini.";
+      }
+    } catch (e) { /* biarkan keadaan terakhir tampil */ }
   }
 
   document.addEventListener("click", function (e) {
@@ -310,7 +349,9 @@
 
   cekSehat();
   muatMasuk();
-  setInterval(muatMasuk, 2000);      // kiriman dari alat muncul tanpa reload
+  muatKabar();
+  setInterval(muatMasuk, 2000);
+  setInterval(muatKabar, 800);      // kiriman dari alat muncul tanpa reload
 })();
 </script>
 </body>

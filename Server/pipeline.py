@@ -246,6 +246,16 @@ def buat_suara(teks, bahasa="en", percobaan=2):
     return _suara_google(teks, bahasa)
 
 
+# Keadaan pemrosesan terakhir, dibaca halaman /alat lewat GET /status supaya
+# pengguna tahu kiriman sudah masuk, sedang di tahap apa, atau selesai.
+STATUS = {"sedang": False, "tahap": "menunggu", "mulai": 0.0, "selesai": 0.0,
+          "sumber": "", "asli": "", "hasil": ""}
+
+
+def _tahap(nama, **tambahan):
+    STATUS.update(tahap=nama, **tambahan)
+
+
 _model_stt = None
 # Hanya satu rekaman diproses sekaligus. Tanpa ini, 3-4 kiriman alat yang
 # bersamaan membuat whisper memakai 400-500% CPU dan seluruh server (termasuk
@@ -477,6 +487,8 @@ def proses(arah=None, teks=None, berkas_audio=None, simpan_riwayat=True, sumber=
     """
     hasil, waktu = {}, {}
     bahasa_sumber = None
+    STATUS.update(sedang=True, tahap="menerima", mulai=time.time(), sumber=sumber,
+                  asli="", hasil="")
 
     if teks is None:
         if not berkas_audio:
@@ -487,6 +499,7 @@ def proses(arah=None, teks=None, berkas_audio=None, simpan_riwayat=True, sumber=
                 "rekaman kosong (semua sampel 0): mikrofon tidak mengirim data. "
                 "Cek VDD mic di 3V3, L/R ke GND, SCK=32 WS=33 SD=34, dan kabel data tidak tertukar"
             )
+        _tahap("mengenali suara")
         teks, waktu["stt"] = _ukur(stt_pilih, berkas_audio)
         if isinstance(teks, tuple):
             teks, bahasa_sumber = teks
@@ -500,8 +513,10 @@ def proses(arah=None, teks=None, berkas_audio=None, simpan_riwayat=True, sumber=
     asal, tujuan = arah.split("-")
 
     hasil.update({"arah": arah, "asli": teks, "sumber": sumber})
+    _tahap("menerjemahkan", asli=teks)
     terjemahan, waktu["terjemah"] = _ukur(terjemah, teks, arah)
     hasil["terjemahan"] = terjemahan
+    _tahap("membuat suara", hasil=terjemahan)
     audio, waktu["suara"] = _ukur(buat_suara, terjemahan, tujuan)
 
     DIR_SUARA.mkdir(parents=True, exist_ok=True)
@@ -539,6 +554,9 @@ def proses(arah=None, teks=None, berkas_audio=None, simpan_riwayat=True, sumber=
     # jadi hanya dikirim bila diminta lewat SERTAKAN_B64=1.
     if os.getenv("SERTAKAN_B64") == "1":
         hasil["audio_b64"] = base64.b64encode(audio).decode()
+
+    STATUS.update(sedang=False, tahap="selesai", selesai=time.time(),
+                  asli=teks, hasil=terjemahan)
 
     if simpan_riwayat:
         with open(BERKAS_RIWAYAT, "a", encoding="utf-8") as f:

@@ -110,6 +110,7 @@ async def terjemah(request: Request, arah: str | None = None, teks: str | None =
         try:
             return JSONResponse(pipeline.proses(arah=arah, teks=teks, sumber="web"))
         except Exception as e:
+            pipeline.STATUS.update(sedang=False, tahap="gagal", hasil=str(e))
             raise HTTPException(503, f"gagal memproses: {e}")
 
     audio_masuk = await request.body()
@@ -121,10 +122,21 @@ async def terjemah(request: Request, arah: str | None = None, teks: str | None =
     try:
         hasil = pipeline.proses(arah=arah, berkas_audio=str(berkas), sumber="alat")
     except Exception as e:
+        pipeline.STATUS.update(sedang=False, tahap="gagal", hasil=str(e))
         raise HTTPException(503, str(e))
     if balas == "wav":
         return _balas_wav(hasil)
     return JSONResponse(hasil)
+
+
+@app.get("/status")
+def status():
+    """Keadaan pemrosesan terkini, dipakai halaman /alat untuk umpan balik."""
+    import time as _t
+    d = dict(pipeline.STATUS)
+    d["umur"] = round(_t.time() - d["mulai"], 2) if d["sedang"] else 0
+    d["sejak"] = round(_t.time() - d["selesai"], 2) if d["selesai"] else None
+    return d
 
 
 @app.get("/suara/{nama}")
