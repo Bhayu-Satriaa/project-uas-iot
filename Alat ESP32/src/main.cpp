@@ -468,7 +468,7 @@ bool kirimDanPutar(size_t panjangData) {
 }
 
 // ------------------------------ UTAMA ------------------------------
-void IRAM_ATTR saatTombolDitekan();      // didefinisikan bersama loop()
+void saatTombolDitekan();                // didefinisikan bersama loop()
 
 void setup() {
   Serial.begin(115200);
@@ -641,23 +641,32 @@ void satuKaliBicara() {
 // klik yang datang di tengah proses - itulah sebabnya kiriman "kadang masuk
 // kadang tidak". ISR tetap jalan walau loop sedang menunggu jaringan.
 volatile bool tombolDitekan = false;
-volatile uint32_t tombolTerakhir = 0;
 
-void IRAM_ATTR saatTombolDitekan() {
-  uint32_t kini = millis();
-  if (kini - tombolTerakhir > 250) {        // redam pantulan kontak
-    tombolTerakhir = kini;
-    tombolDitekan = true;
-  }
+// ISR harus sesingkat mungkin: hanya menyetel bendera. millis() dan debounce
+// dikerjakan di loop(), karena memanggil fungsi non-IRAM dari ISR berisiko
+// membuat board reset.
+void saatTombolDitekan() {
+  tombolDitekan = true;
 }
 
 void loop() {
   // Jaga koneksi WiFi tetap terhubung secara otomatis di background
   wifiMulti.run();
 
+  // Jaring pengaman: selain interrupt, tepi turun juga dideteksi lewat polling
+  // singkat ini, sehingga satu pun tekanan tidak hilang walau interrupt lewat.
+  static bool tSebelum = HIGH;
+  bool tSekarang = digitalRead(PIN_TOMBOL);
+  if (tSebelum == HIGH && tSekarang == LOW) tombolDitekan = true;
+  tSebelum = tSekarang;
+
   if (tombolDitekan) {
     tombolDitekan = false;
-    satuKaliBicara();
+    static uint32_t tredam = 0;
+    if (millis() - tredam > 250) {          // redam pantulan kontak
+      tredam = millis();
+      satuKaliBicara();
+    }
   }
   delay(15);
 }
