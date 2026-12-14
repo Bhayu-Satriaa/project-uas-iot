@@ -34,7 +34,7 @@ WiFiMulti wifiMulti;
 // Server penerjemah (laptop pemilik server). Bisa ditimpa saat build:
 //   pio run -t upload --project-option "build_flags=-DSERVER_URL=\"http://192.168.1.10:8001\""
 #ifndef SERVER_URL
-#define SERVER_URL "https://discharge-save-beast-banana.trycloudflare.com"   // cek IP laptop: `ip -4 addr` di Mint
+#define SERVER_URL "https://answers-reasons-bass-florida.trycloudflare.com"   // cek IP laptop: `ip -4 addr` di Mint
 #endif
 const char *SERVER = SERVER_URL;
 // Di simulator Wokwi, laptop bisa dijangkau lewat host.wokwi.internal:
