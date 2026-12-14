@@ -368,7 +368,42 @@
     }, 800);
   }
 
-  el("btnRekam").addEventListener("click", function (e) { e.preventDefault(); perintahRekamAlat(); });
+  // Perilaku "tahan": tekan mulai merekam, lepas mengakhiri rekaman lebih awal.
+  async function kirim(aksi) {
+    try { await fetch("/perintah?aksi=" + aksi, { method: "POST" }); } catch (e) {}
+  }
+  el("btnRekam").addEventListener("pointerdown", function (e) {
+    e.preventDefault();
+    setStatus("Alat merekam… lepas tombol kalau sudah selesai bicara.");
+    kirim("rekam");
+    terakhirPutar = terakhirPutar;      // tidak ada aksi, hanya penanda
+    pantauHasilBaru();
+  });
+  window.addEventListener("pointerup", function () { kirim("stop"); });
+  window.addEventListener("pointercancel", function () { kirim("stop"); });
+
+  function pantauHasilBaru() {
+    var coba = 0;
+    var p = setInterval(async function () {
+      coba++;
+      if (coba > 40) { clearInterval(p); return; }
+      try {
+        var d = await (await fetch("/riwayat?batas=1", { cache: "no-store" })).json();
+        var it = (d.data || [])[0];
+        if (it && it.audio_url && it.audio_url !== terakhirPutar) {
+          terakhirPutar = it.audio_url;
+          clearInterval(p);
+          el("hAsli").textContent = it.asli || "—";
+          el("hTerj").textContent = it.terjemahan || "—";
+          el("kosong").hidden = true; el("hasil").hidden = false;
+          el("pemutar").src = it.audio_url;
+          el("pemutar").play().catch(function () {});
+          el("unduh").href = it.audio_url;
+          setStatus("Selesai — suara diputar di speaker.");
+        }
+      } catch (e) { /* ulangi */ }
+    }, 800);
+  }
   el("formTeks").addEventListener("submit", kirimTeks);
 
   cekSehat();

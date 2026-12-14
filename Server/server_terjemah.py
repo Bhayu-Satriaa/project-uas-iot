@@ -141,24 +141,28 @@ async def terjemah(request: Request, arah: str | None = None, teks: str | None =
 
 # Tombol PTT di web mengirim perintah ke ALAT (mic INMP441), bukan merekam
 # di browser. Alat mengambil perintah lewat polling /perintah/ambil.
-_PERINTAH = {"rekam": False, "waktu": 0.0}
+_PERINTAH = {"rekam": False, "stop": False, "waktu": 0.0}
 
 
 @app.post("/perintah")
 def perintah(aksi: str = "rekam"):
+    """aksi=rekam (tombol ditekan) atau aksi=stop (tombol dilepas)."""
     if aksi == "rekam":
-        _PERINTAH["rekam"] = True
-        _PERINTAH["waktu"] = time.time()
+        _PERINTAH.update(rekam=True, stop=False, waktu=time.time())
+    elif aksi == "stop":
+        _PERINTAH["stop"] = True
     return {"ok": True, "aksi": aksi}
 
 
 @app.get("/perintah/ambil")
 def ambil_perintah():
-    """Alat memanggil ini; perintah dihapus setelah diambil (sekali pakai)."""
+    """Alat memanggil ini; tiap perintah dihapus setelah diambil."""
+    jawab = {"rekam": _PERINTAH["rekam"], "stop": _PERINTAH["stop"]}
     if _PERINTAH["rekam"]:
         _PERINTAH["rekam"] = False
-        return {"rekam": True}
-    return {"rekam": False}
+    if _PERINTAH["stop"]:
+        _PERINTAH["stop"] = False
+    return jawab
 
 
 @app.get("/terbaru")

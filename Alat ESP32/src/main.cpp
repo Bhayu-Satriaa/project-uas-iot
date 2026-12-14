@@ -54,7 +54,7 @@ const uint32_t TUNGGU_BICARA_MS = 5000;         // batas menunggu suara pertama
 #define REKAM_PAKSA 1                            // 1 = rekam 3 detik tanpa deteksi
 #define MONITOR_MIC 0                            // 1 = hanya cetak statistik mic (diagnosa kabel)
 #define TEST_LED 0                               // 1 = kedipkan LED terus (uji kabel LED)
-const uint32_t MAKS_DETIK  = 3;                 // batas durasi rekaman (3 detik)
+const uint32_t MAKS_DETIK  = 3;                 // 4 detik gagal dialokasikan (Max Block 107 KB)
 const size_t   MAKS_SAMPEL = (size_t)LAJU_SAMPEL * MAKS_DETIK;
 const size_t   UKURAN_WAV  = MAKS_SAMPEL * 2 + 44;
 
@@ -166,6 +166,9 @@ bool mulaiHttp(HTTPClient &http, const String &url) {
   return http.begin(url);
 }
 
+volatile bool mintaStop = false;             // tombol web dilepas -> hentikan rekaman
+void cekPerintah(bool &rekam, bool &stop);   // dipakai rekam() dan loop()
+
 // ------------------------------ REKAM ------------------------------
 size_t rekam() {
   siapkanMic();
@@ -186,6 +189,7 @@ size_t rekam() {
   size_t terkumpul = 0;
   int32_t buf32[256];
   int32_t puncak = 0;
+  uint32_t tCekStop = millis();   // jangan periksa stop pada iterasi pertama
   size_t geser = 0;
   bool sudahPilih = false;
   int32_t totalKiri = 0, totalKanan = 0;
@@ -257,13 +261,25 @@ size_t rekam() {
       int32_t a = s < 0 ? -s : s;
       if (a > puncak) { puncak = a; mentahPuncak = mentah; }
     }
+    // Tombol di web berperilaku "tahan": begitu dilepas, server menandai stop
+    // dan rekaman ditutup lebih awal (tidak menunggu batas 4 detik).
+    if (millis() - tCekStop > 600) {
+      tCekStop = millis();
+      bool r2 = false, s2 = false;
+      cekPerintah(r2, s2);        // loop() terblokir saat merekam, jadi tanya di sini
+      if ((s2 || mintaStop) && terkumpul > LAJU_SAMPEL / 2) {
+        Serial.println("tombol dilepas, rekaman ditutup");
+        mintaStop = false;
+        break;
+      }
+    }
+
     int32_t ambangDiam = AMBANG_DIAM;
     if (dengung * 3 / 2 > ambangDiam) ambangDiam = dengung * 3 / 2;
     if (kuat > ambangDiam) tBicara = sekarang;
-    else if (sekarang - tBicara > DIAM_MS && terkumpul > (size_t)(LAJU_SAMPEL / 2)) {
-      Serial.println("hening terdeteksi, rekaman selesai");
-      break;
-    }
+    // Deteksi hening dimatikan: dengan tombol "tahan", akhir rekaman ditentukan
+    // oleh pelepasan tombol (atau batas 3 detik). Ambang hening adaptif sempat
+    // menutup rekaman pada 0,6 detik sehingga kalimat terpotong.
   }
   // Buang DC offset (INMP441 menyisakan rata-rata bukan nol ~-385). STT lebih
   // akurat bila gelombang benar-benar di sekitar nol.
@@ -490,9 +506,11 @@ void lupakanHasilLama() {
 
 // Tombol PTT di halaman web mengirim perintah rekam; alat memeriksanya tiap
 // 0,7 detik. Jadi mic yang dipakai tetap INMP441 di alat, tombolnya di web.
-bool adaPerintahRekam() {
+void cekPerintah(bool &rekam, bool &stop) {
+  rekam = false;
+  stop = false;
   static uint32_t tCek = 0;
-  if (millis() - tCek < 700) return false;
+  if (millis() - tCek < 600) return;
   tCek = millis();
 
   HTTPClient http;
@@ -500,17 +518,18 @@ bool adaPerintahRekam() {
   http.useHTTP10(true);
   mulaiHttp(http, alamatServer + "/perintah/ambil");
   http.addHeader("Connection", "close");
-  if (http.GET() != 200) { http.end(); return false; }
+  if (http.GET() != 200) { http.end(); return; }
   String isi = http.getString();
   http.end();
   DynamicJsonDocument doc(256);
-  if (deserializeJson(doc, isi)) return false;
-  return (bool)(doc["rekam"] | false);
+  if (deserializeJson(doc, isi)) return;
+  rekam = (bool)(doc["rekam"] | false);
+  stop = (bool)(doc["stop"] | false);
 }
 
 void pantauHasil() {
   static uint32_t tPantau = 0;
-  if (millis() - tPantau < 2000) return;
+  if (millis() - tPantau < 4000) return;
   tPantau = millis();
 
   HTTPClient http;
@@ -737,9 +756,10 @@ void loop() {
   if (tSebelum == HIGH && tSekarang == LOW) tombolDitekan = true;
   tSebelum = tSekarang;
 
-  if (!tombolDitekan && adaPerintahRekam()) {
-    tombolDitekan = true;      // perlakukan sama seperti tekan tombol fisik
-  }
+  bool cmdRekam = false, cmdStop = false;
+  cekPerintah(cmdRekam, cmdStop);
+  if (cmdRekam) tombolDitekan = true;   // sama seperti menekan tombol fisik
+  if (cmdStop) mintaStop = true;        // dilepas: tutup rekaman lebih awal
   pantauHasil();      // putar hasil dari web (PTT browser) di speaker alat
 
   if (tombolDitekan) {
