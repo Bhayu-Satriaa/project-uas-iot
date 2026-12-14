@@ -81,6 +81,12 @@ def _rapikan_terjemahan(teks):
     t = (teks or "").strip()
     t = _re.sub(_LABEL, "", t, flags=_re.I)
     t = t.split("\n")[0].strip()          # hanya baris pertama = terjemahan
+    # Apostrof/kutip tipografis (U+2019 dan kawan-kawan) tampil sebagai "â" di
+    # layar LCD alat karena jalur String/UTF-8 tidak selalu utuh. Ganti ke ASCII.
+    for asal, ganti in (("\u2019", "'"), ("\u2018", "'"), ("\u201c", '"'),
+                        ("\u201d", '"'), ("\u2013", "-"), ("\u2014", "-"),
+                        ("\u2026", "..."), ("\u00a0", " ")):
+        t = t.replace(asal, ganti)
     return t.strip().strip('"').strip("'").strip()
 
 
@@ -90,12 +96,13 @@ def _panggil_model(pesan, model):
                             "max_tokens": 400, "temperature": 0},
                       timeout=60)
     r.raise_for_status()
-    try:
-        isi = r.json()["choices"][0]["message"]
-    except Exception:
-        import json as _json
-        bersih = r.text.split("data: [DONE]")[0].strip()
-        isi = _json.loads(bersih)["choices"][0]["message"]
+    # Selalu decode dari bytes sebagai UTF-8: requests menebak ISO-8859-1 bila
+    # header tidak menyebut charset, sehingga apostrof jadi "â€™" di layar alat.
+    teks = r.content.decode("utf-8", "replace")
+    teks = teks.split("data: [DONE]")[0].strip()
+    if teks.startswith("data:"):
+        teks = teks[5:].strip()
+    isi = json.loads(teks)["choices"][0]["message"]
     hasil = (isi.get("content") or "").strip()
     if not hasil:                     # sebagian model menaruh jawaban di field penalaran
         hasil = (isi.get("reasoning_content") or "").strip()

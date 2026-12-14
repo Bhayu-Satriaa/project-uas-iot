@@ -169,6 +169,19 @@ bool mulaiHttp(HTTPClient &http, const String &url) {
 // ------------------------------ REKAM ------------------------------
 size_t rekam() {
   siapkanMic();
+  // Buang 400 ms pertama. Setelah driver I2S dipasang ulang, buffer DMA awal
+  // masih berisi nilai sisa yang mentok di rel maksimum (0x80xxxxxx) dan
+  // terbaca sebagai "saturasi" pada rekaman sebelumnya. Mode monitor
+  // membuktikan sinyal sehat bila driver dibiarkan mengalir lebih dulu.
+  {
+    uint8_t buang[1024];
+    uint32_t t = millis();
+    while (millis() - t < 400) {
+      size_t b = 0;
+      i2s_read(PORT_I2S, buang, sizeof(buang), &b, portMAX_DELAY);
+    }
+    i2s_zero_dma_buffer(PORT_I2S);
+  }
   int16_t *sampel = (int16_t *)(wav + 44);
   size_t terkumpul = 0;
   int32_t buf32[256];
@@ -290,7 +303,23 @@ void monitorMic() {
   Serial.println("MODE MONITOR MIC: goyang/tekan tiap kabel, lihat angkanya.");
   Serial.println("sehat = min/max berubah-ubah mengikuti suara | rusak = menempel 32000-an");
   int32_t *buf32 = (int32_t *)bufPutar;
+  uint32_t tPing = millis();
   while (true) {
+    // Tembak server tiap 6 detik: lonjakan arus WiFi saat TX inilah yang
+    // dicurigai menjatuhkan VDD mic sehingga sinyal lompat ke rel maksimum.
+    if (millis() - tPing > 6000) {
+      tPing = millis();
+      Serial.println("== ping server: uji lonjakan arus TX ==");
+      HTTPClient http;
+      http.setTimeout(15000);
+      http.useHTTP10(true);
+      mulaiHttp(http, alamatServer + "/sehat");
+      http.addHeader("Connection", "close");
+      int k = http.GET();
+      http.end();
+      Serial.printf("ping -> %d\n", k);
+      tPing = millis();
+    }
     uint32_t t0 = millis();
     int32_t mx = -32768, mn = 32767;
     int64_t jumlah = 0;
@@ -459,10 +488,6 @@ void setup() {
     Serial.println("Alokasi buffer WAV: BERHASIL!");
   }
 
-#if MONITOR_MIC
-  monitorMic();          // tidak pernah kembali: khusus diagnosa kabel mic
-#endif
-
 #if TEST_LED
   // Uji kabel LED: GPIO 13 kedip 200 ms terus-menerus, tanpa WiFi/server.
   Serial.println("MODE UJI LED: GPIO 13 kedip 200 ms. Cabut-colok kabel, LED harus ikut.");
@@ -475,6 +500,7 @@ void setup() {
   }
 #endif
 
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);   // kurangi lonjakan arus supaya VDD mic tidak drop
   WiFi.mode(WIFI_STA);
   // Daftar AP portabel (Hotspot HP tim, WiFi Kampus & Simulator Wokwi)
   wifiMulti.addAP("Penerjemah_Hotspot", "12345678");
@@ -567,6 +593,9 @@ void setup() {
     // Indikasi LED berkedip 2x: Sistem Siap
     kedipLed(2, 200, 100);
     tampil("WiFi tersambung", "Tahan tombol");
+#if MONITOR_MIC
+    monitorMic();        // diagnosa: pantau mic sambil WiFi aktif
+#endif
   } else {
     Serial.println("WiFi gagal terhubung");
     tampil("WiFi gagal", "Cek Hotspot HP");
